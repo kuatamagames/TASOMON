@@ -882,13 +882,13 @@ class Game extends GameState{
   this.phys.onLand=p=>{const n=performance.now();if(n-this.lastLand>45){this.audio.land();this.lastLand=n}this.r.burst(p.x,p.y,5,.4,true)};
   this.input=new InputController($("#cv"),{down:(x,y)=>this.down(x,y),move:(x,y)=>this.move(x,y),up:()=>this.up()});
   addEventListener("resize",()=>{const f=this.r.resize();if(f)this.pogs.forEach(p=>{p.x*=f.fx;p.y*=f.fy;p.r=this.r.R})});
-  // Kalıcı peerId: Aynı cihaz/tarayıcı linkten tekrar girerse 2 kere sayılmaz
+  // Oturum/sekme bazlı benzersiz peerId: aynı cihaz veya linkten girenler asla birbirinin yerine geçmez
   try{
-   let pid=localStorage.getItem("tasomon_peer_id");
-   if(!pid){pid=Math.random().toString(36).slice(2,10);localStorage.setItem("tasomon_peer_id",pid);}
+   let pid=sessionStorage.getItem("tasomon_peer_id");
+   if(!pid){pid=Math.random().toString(36).slice(2,10);sessionStorage.setItem("tasomon_peer_id",pid);}
    this.peerId=pid;
   }catch(e){
-   this.peerId=Math.random().toString(36).slice(2,8);
+   this.peerId=Math.random().toString(36).slice(2,10);
   }
   // Kayıtlı oyuncu isimlerini link/oda kontrolünden önce yükle (her modda aynı kalsın)
   try{
@@ -967,6 +967,8 @@ class Game extends GameState{
      this.onRemoteCoinToss(m);
     } else if (m.type === "toss_winner" && m.room === this.roomCode) {
      this.onRemoteTossWinner(m);
+    } else if (m.type === "online_pick" && m.room === this.roomCode) {
+     this.onRemoteOnlinePick(m);
     } else if (m.type === "deal_sync" && m.room === this.roomCode) {
      this.onDealSync(m);
     } else if (m.type === "remote_fire" && m.room === this.roomCode) {
@@ -1762,6 +1764,8 @@ class Game extends GameState{
  /* ---------- Online Taso Seçimi (Sadece seçilen tasolar riske girer) ---------- */
  onlinePick(starterIdx){
   this.phase="pick";
+  this.onlinePicksMap=this.onlinePicksMap||{};
+  this.pickStarterIdx=starterIdx;
   const stake=this.cfg.stake||2;
   const myIdx=this.getMyPlayerIdx();
   const me=this.players[myIdx];
@@ -1777,13 +1781,33 @@ class Game extends GameState{
   });
   upd();
   $("#ok").onclick=()=>{
+   const chosen=[...sel].map(k=>({art:me.coll[k].art,rar:me.coll[k].rar}));
    me.picks=[...sel];
-   if(myIdx===starterIdx){
+   this.onlinePicksMap[myIdx]=chosen;
+   MqttRelay.publishRoom(this.roomCode,{
+    type:"online_pick",from:this.peerId,room:this.roomCode,
+    idx:myIdx,chosen
+   });
+   const done=Object.keys(this.onlinePicksMap).length;
+   if(myIdx===starterIdx&&done>=this.players.length){
     this.dealOnlineHost(starterIdx);
    }else{
-    o.innerHTML=`<div class="box"><div class="room-badge">ODA #${this.roomCode}</div><h3>✅ Tasolar Seçildi</h3><p>Oyunu başlatan oyuncunun dağıtması bekleniyor…</p></div>`;
+    o.innerHTML=`<div class="box"><div class="room-badge">ODA #${this.roomCode}</div><h3>✅ Tasolar Seçildi</h3><p id="pick-wait">Diğer oyuncuların seçimi bekleniyor… (${done}/${this.players.length})</p></div>`;
    }
   };
+ }
+
+ onRemoteOnlinePick(m){
+  this.onlinePicksMap=this.onlinePicksMap||{};
+  if(typeof m.idx!=="number"||!Array.isArray(m.chosen))return;
+  this.onlinePicksMap[m.idx]=m.chosen;
+  const done=Object.keys(this.onlinePicksMap).length;
+  const w=$("#pick-wait");
+  if(w)w.textContent=`Diğer oyuncuların seçimi bekleniyor… (${done}/${this.players.length})`;
+  const myIdx=this.getMyPlayerIdx();
+  if(myIdx===this.pickStarterIdx&&done>=this.players.length){
+   this.dealOnlineHost(this.pickStarterIdx);
+  }
  }
 
  /* ---------- Online Tam Senkron Dağıtım ve Sıra Sonucu (2-4 Kişi Güvenli) ---------- */
@@ -1800,12 +1824,18 @@ class Game extends GameState{
   const stake=this.cfg.stake||2;
   const list=[];
   this.players.forEach((p,i)=>{
-   if(!Array.isArray(p.coll)||!p.coll.length)p.coll=newColl(6);
-   if(!Array.isArray(p.picks)||p.picks.length!==stake){
-    p.picks=Array.from({length:stake},(_,k)=>k%p.coll.length);
+   const remoteChosen=this.onlinePicksMap&&this.onlinePicksMap[i];
+   if(Array.isArray(remoteChosen)&&remoteChosen.length){
+    remoteChosen.forEach(item=>list.push({owner:i,staked:true,art:item.art,rar:item.rar}));
+   }else{
+    if(!Array.isArray(p.coll)||!p.coll.length)p.coll=newColl(6);
+    if(!Array.isArray(p.picks)||p.picks.length!==stake){
+     p.picks=Array.from({length:stake},(_,k)=>k%p.coll.length);
+    }
+    p.picks.forEach(k=>list.push({owner:i,staked:true,...p.coll[k]}));
    }
-   p.picks.forEach(k=>list.push({owner:i,staked:true,...p.coll[k]}));
   });
+  this.onlinePicksMap={};
   this.pogs=this.phys.spawn(list,this.r.CX,this.r.CY,this.r.R);
   const pogsData=this.pogs.map(p=>({
    id:Math.random().toString(36).slice(2,8),
