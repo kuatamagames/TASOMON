@@ -3,7 +3,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<title>TASOMON</title>
+<title>TASÓMON</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#0f2a20;--ink:#fff;--panel:rgba(12,24,20,.85);--panel2:#15291f;--acc:#ffd23f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -537,9 +537,9 @@ const Inv={
 };
 
 function logoSVG(){
- const T="TASOMON";
+ const T="TASÓMON";
  const tx=(st,fi)=>`<text font-family="'Arial Black',Impact,'Trebuchet MS',sans-serif" font-size="62" font-weight="900" font-style="italic" letter-spacing="2" text-anchor="middle" stroke="${st[0]}" stroke-width="${st[1]}" stroke-linejoin="round" fill="${fi}"><textPath href="#arc" startOffset="50%">${T}</textPath></text>`;
- let s=`<svg viewBox="0 0 380 150" style="width:100%;max-width:380px;display:block;margin:0 auto" role="img" aria-label="TASOMON"><defs><path id="arc" d="M18,98 Q190,38 362,98" fill="none"/><linearGradient id="gd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE94A"/><stop offset=".55" stop-color="#FFD700"/><stop offset="1" stop-color="#FFC107"/></linearGradient><linearGradient id="hl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".42" stop-color="#fff" stop-opacity="0"/></linearGradient><filter id="ds" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="8" stdDeviation="5" flood-color="#000" flood-opacity=".6"/></filter></defs><g filter="url(#ds)">`;
+ let s=`<svg viewBox="0 0 380 150" style="width:100%;max-width:380px;display:block;margin:0 auto" role="img" aria-label="TASÓMON"><defs><path id="arc" d="M18,98 Q190,38 362,98" fill="none"/><linearGradient id="gd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE94A"/><stop offset=".55" stop-color="#FFD700"/><stop offset="1" stop-color="#FFC107"/></linearGradient><linearGradient id="hl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".42" stop-color="#fff" stop-opacity="0"/></linearGradient><filter id="ds" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="8" stdDeviation="5" flood-color="#000" flood-opacity=".6"/></filter></defs><g filter="url(#ds)">`;
  for(let i=14;i>=1;i--)s+=`<g transform="translate(${i*.5},${i*1.1})">`+tx(["#0F296A",16],i>7?"#0a1a4a":"#0F296A")+"</g>";
  return s+tx(["#050a24",21],"#050a24")+tx(["#1D4ED8",14],"#1D4ED8")+tx(["#0F296A",2],"url(#gd)")+tx(["none",0],"url(#hl)")+"</g></svg>"}
 
@@ -840,7 +840,7 @@ function getRoomShareUrl(code) {
 }
 function shareWhatsApp(code, playerName) {
  const link = getRoomShareUrl(code);
- const msg = `🎮 *TASOMON* oyununa davetlisin!\n👤 ${playerName || "Arkadaşın"} seni bekliyor.\n🔑 Oda Kodu: *${code}*\n👉 Hemen katıl: ${link}`;
+ const msg = `🎮 *TASÓMON* oyununa davetlisin!\n👤 ${playerName || "Arkadaşın"} seni bekliyor.\n🔑 Oda Kodu: *${code}*\n👉 Hemen katıl: ${link}`;
  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
 }
 function copyTextSafe(text, btn) {
@@ -882,7 +882,14 @@ class Game extends GameState{
   this.phys.onLand=p=>{const n=performance.now();if(n-this.lastLand>45){this.audio.land();this.lastLand=n}this.r.burst(p.x,p.y,5,.4,true)};
   this.input=new InputController($("#cv"),{down:(x,y)=>this.down(x,y),move:(x,y)=>this.move(x,y),up:()=>this.up()});
   addEventListener("resize",()=>{const f=this.r.resize();if(f)this.pogs.forEach(p=>{p.x*=f.fx;p.y*=f.fy;p.r=this.r.R})});
-  this.peerId=Math.random().toString(36).slice(2,8);
+  // Kalıcı peerId: Aynı cihaz/tarayıcı linkten tekrar girerse 2 kere sayılmaz
+  try{
+   let pid=localStorage.getItem("tasomon_peer_id");
+   if(!pid){pid=Math.random().toString(36).slice(2,10);localStorage.setItem("tasomon_peer_id",pid);}
+   this.peerId=pid;
+  }catch(e){
+   this.peerId=Math.random().toString(36).slice(2,8);
+  }
   Wallet.load();
   this.initOnlineSync();
   SpriteSheetLoader.autoload();
@@ -1430,7 +1437,7 @@ class Game extends GameState{
    <button class="go" id="btnLeave" style="margin-top:8px;background:#3a5a4a;color:#fff">← Odadan Çık</button>
   </div>`;
   $("#btnWa").onclick=()=>shareWhatsApp(this.roomCode, this.names[0]||"Oyuncu 1");
-  $("#btnCopy").onclick=()=>copyTextSafe(`TASOMON Oda Kodu: ${this.roomCode}\n${getRoomShareUrl(this.roomCode)}`, $("#btnCopy"));
+  $("#btnCopy").onclick=()=>copyTextSafe(`TASÓMON Oda Kodu: ${this.roomCode}\n${getRoomShareUrl(this.roomCode)}`, $("#btnCopy"));
   $("#btnReady").onclick=()=>{
    this.audio.init();
    this.myReady=!this.myReady;
@@ -1673,14 +1680,12 @@ class Game extends GameState{
   this.turn=starterIdx;
   const msg=$("#toss-msg");
   const orderNames=order.map((idx,r)=>`${r+1}.${sanitize(this.players[idx].name)}`).join(" → ");
-  if(msg)msg.textContent=`🏆 Sıra: ${orderNames} · Oyun başlıyor…`;
+  if(msg)msg.textContent=`🏆 Sıra: ${orderNames} · Taso seçimi açılıyor…`;
   MqttRelay.publishRoom(this.roomCode,{
    type:"toss_winner",from:this.peerId,room:this.roomCode,
    starterIdx,turnOrder:order,seatIds:this.roomSeatIds||[]
   });
-  if(this.myPlayerIdx===starterIdx){
-   setTimeout(()=>this.dealOnlineHost(starterIdx),1200);
-  }
+  setTimeout(()=>this.onlinePick(starterIdx),1100);
  }
 
  onRemoteTossWinner(m){
@@ -1695,7 +1700,35 @@ class Game extends GameState{
   this.turn=m.starterIdx;
   const msg=$("#toss-msg");
   const orderNames=(this.turnOrder||[]).map((idx,r)=>`${r+1}.${sanitize(this.players[idx]?.name||"")}`).join(" → ");
-  if(msg)msg.textContent=`🏆 Sıra: ${orderNames} · Oyun açılıyor…`;
+  if(msg)msg.textContent=`🏆 Sıra: ${orderNames} · Taso seçimi açılıyor…`;
+  setTimeout(()=>this.onlinePick(m.starterIdx),1100);
+ }
+
+ /* ---------- Online Taso Seçimi (Sadece seçilen tasolar riske girer) ---------- */
+ onlinePick(starterIdx){
+  this.phase="pick";
+  const stake=this.cfg.stake||2;
+  const myIdx=this.getMyPlayerIdx();
+  const me=this.players[myIdx];
+  if(!me)return;
+  if(!Array.isArray(me.coll)||!me.coll.length)me.coll=Inv.list();
+  const sel=new Set(),o=$("#ov");
+  o.style.display="flex";
+  o.innerHTML=`<div class="box"><div class="room-badge">ODA #${this.roomCode}</div><h3 style="color:${me.color}">${sanitize(me.name)}</h3><p id="pk"></p><div class="grid">${me.coll.map((q,k)=>`<div class="cell" data-k="${k}"><canvas width="120" height="120"></canvas>${q.cnt>1?'<b class="bd">+'+q.cnt+'</b>':''}<small>${CHARS[q.art].n} · ${RAR[q.rar].n}<br>${wl(CHARS[q.art].m)}</small></div>`).join("")}</div><button class="go" id="ok" disabled>Tamam</button></div>`;
+  const upd=()=>{$("#pk").textContent=`Ortaya koyacağın ${stake} tasoyu seç (${sel.size}/${stake})`;$("#ok").disabled=sel.size!==stake};
+  o.querySelectorAll(".cell").forEach((cell,k)=>{
+   drawPog(cell.querySelector("canvas").getContext("2d"),60,60,56,{...me.coll[k],owner:myIdx,face:"art",sy:1,t:k});
+   cell.onclick=()=>{if(sel.has(k)){sel.delete(k);cell.classList.remove("sel")}else if(sel.size<stake){sel.add(k);cell.classList.add("sel")}upd()};
+  });
+  upd();
+  $("#ok").onclick=()=>{
+   me.picks=[...sel];
+   if(myIdx===starterIdx){
+    this.dealOnlineHost(starterIdx);
+   }else{
+    o.innerHTML=`<div class="box"><div class="room-badge">ODA #${this.roomCode}</div><h3>✅ Tasolar Seçildi</h3><p>Oyunu başlatan oyuncunun dağıtması bekleniyor…</p></div>`;
+   }
+  };
  }
 
  /* ---------- Online Tam Senkron Dağıtım ve Sıra Sonucu (2-4 Kişi Güvenli) ---------- */
@@ -1713,7 +1746,9 @@ class Game extends GameState{
   const list=[];
   this.players.forEach((p,i)=>{
    if(!Array.isArray(p.coll)||!p.coll.length)p.coll=newColl(6);
-   p.picks=Array.from({length:stake},(_,k)=>k%p.coll.length);
+   if(!Array.isArray(p.picks)||p.picks.length!==stake){
+    p.picks=Array.from({length:stake},(_,k)=>k%p.coll.length);
+   }
    p.picks.forEach(k=>list.push({owner:i,staked:true,...p.coll[k]}));
   });
   this.pogs=this.phys.spawn(list,this.r.CX,this.r.CY,this.r.R);
