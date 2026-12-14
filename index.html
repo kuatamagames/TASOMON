@@ -81,9 +81,82 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebas
 import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-/* ---------- Bulut Senkronizasyon (Farklı Cihazlardan Aynı Odaya Bağlanma) ---------- */
+/* ---------- Gerçek Zamanlı Çoklu Cihaz Senkronizasyonu (GitHub Pages Uyumlu) ---------- */
 const appId = typeof __app_id !== "undefined" ? __app_id : "tasomon-default";
 let db = null, auth = null, fbUser = null;
+
+/* Ücretsiz, anahtarsız MQTT over WebSocket istemcisi (GitHub Pages'te tüm cihazları bağlar) */
+const MqttRelay = {
+ client: null,
+ ready: false,
+ currentRoom: null,
+ onOnlineMsg: null,
+ onRoomMsg: null,
+ loadLib() {
+  return new Promise(res => {
+   if (window.mqtt) return res(true);
+   const s = document.createElement("script");
+   s.src = "https://unpkg.com/mqtt/dist/mqtt.min.js";
+   s.onload = () => res(true);
+   s.onerror = () => res(false);
+   document.head.appendChild(s);
+  });
+ },
+ async init(peerId, onOnlineMsg, onRoomMsg) {
+  this.onOnlineMsg = onOnlineMsg;
+  this.onRoomMsg = onRoomMsg;
+  const ok = await this.loadLib();
+  if (!ok || !window.mqtt) return false;
+  return new Promise(res => {
+   try {
+    const client = window.mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+     clientId: "tasomon_" + peerId + "_" + Math.floor(Math.random() * 9999),
+     clean: true,
+     connectTimeout: 8000,
+     reconnectPeriod: 3000
+    });
+    this.client = client;
+    client.on("connect", () => {
+     this.ready = true;
+     client.subscribe("tasomon_tr_v2/online");
+     if (this.currentRoom) client.subscribe(`tasomon_tr_v2/room/${this.currentRoom}`);
+     res(true);
+    });
+    client.on("message", (topic, payload) => {
+     try {
+      const msg = JSON.parse(payload.toString());
+      if (topic === "tasomon_tr_v2/online" && this.onOnlineMsg) this.onOnlineMsg(msg);
+      else if (topic.startsWith("tasomon_tr_v2/room/") && this.onRoomMsg) this.onRoomMsg(msg);
+     } catch (e) {}
+    });
+    client.on("offline", () => { this.ready = false; });
+    client.on("error", () => { res(false); });
+   } catch (e) {
+    res(false);
+   }
+  });
+ },
+ joinRoom(code) {
+  if (this.currentRoom && this.client && this.ready) {
+   this.client.unsubscribe(`tasomon_tr_v2/room/${this.currentRoom}`);
+  }
+  this.currentRoom = code;
+  if (code && this.client && this.ready) {
+   this.client.subscribe(`tasomon_tr_v2/room/${code}`);
+  }
+ },
+ publishOnline(msg) {
+  if (this.client && this.ready) {
+   this.client.publish("tasomon_tr_v2/online", JSON.stringify(msg));
+  }
+ },
+ publishRoom(code, msg) {
+  if (code && this.client && this.ready) {
+   this.client.publish(`tasomon_tr_v2/room/${code}`, JSON.stringify(msg));
+  }
+ }
+};
+
 const CloudSync = {
  ready: false,
  unsubRoom: null,
@@ -694,7 +767,45 @@ class Game extends GameState{
    };
   }catch(e){}
 
-  // 2) Farklı cihazlar için Bulut Senkronizasyonu
+  // 2) GitHub Pages & Farklı Cihazlar için MQTT WebSocket Canlı Bağlantı
+  MqttRelay.init(
+   this.peerId,
+   m => {
+    if (!m || m.from === this.peerId) return;
+    if (m.type === "ping" || m.type === "pong") {
+     this.onlinePeers.set(m.from, { name: m.name, room: m.room, ready: !!m.ready, ts: Date.now() });
+     this.renderOnlineBar();
+     if (this.inLobby && m.room === this.roomCode) this.renderLobby();
+    }
+   },
+   m => {
+    if (!m || m.from === this.peerId) return;
+    if (m.type === "room_ping" || m.type === "room_pong") {
+     this.onlinePeers.set(m.from, { name: m.name, room: m.room, ready: !!m.ready, ts: Date.now() });
+     if (m.type === "room_ping" && this.inLobby && m.room === this.roomCode) {
+      MqttRelay.publishRoom(this.roomCode, {
+       type: "room_pong",
+       from: this.peerId,
+       name: this.names[0] || "Oyuncu 1",
+       room: this.roomCode,
+       ready: this.myReady
+      });
+     }
+     this.renderOnlineBar();
+     if (this.inLobby && m.room === this.roomCode) this.renderLobby();
+    } else if (m.type === "start_room" && this.inLobby && m.room === this.roomCode) {
+     this.startRoomMatch(m.players);
+    }
+   }
+  ).then(ok => {
+   if (ok) {
+    if (this.inLobby && this.roomCode) MqttRelay.joinRoom(this.roomCode);
+    this.broadcastState();
+    if (this.inLobby) this.renderLobby();
+   }
+  });
+
+  // 3) Varsa Firebase (önizleme ortamı için yedek)
   const ok = await CloudSync.init();
   if (ok) {
    CloudSync.watchOnline(list => {
@@ -725,6 +836,7 @@ class Game extends GameState{
  }
 
  attachCloudRoom(code){
+  MqttRelay.joinRoom(code);
   if(!CloudSync.ready)return;
   CloudSync.joinRoom(code, this.peerId, this.names[0]||"Oyuncu 1", this.myReady);
   CloudSync.watchRoom(code, members => {
@@ -742,6 +854,12 @@ class Game extends GameState{
  broadcastState(){
   const name = this.names[0] || "Oyuncu 1";
   this.bc && this.bc.postMessage({type:"ping",from:this.peerId,name,room:this.roomCode,ready:this.myReady});
+  if(MqttRelay.ready){
+   MqttRelay.publishOnline({type:"ping",from:this.peerId,name,room:this.roomCode,ready:this.myReady});
+   if(this.inLobby && this.roomCode){
+    MqttRelay.publishRoom(this.roomCode, {type:"room_ping",from:this.peerId,name,room:this.roomCode,ready:this.myReady});
+   }
+  }
   if(CloudSync.ready){
    CloudSync.pingOnline(this.peerId, name, this.roomCode);
    if(this.inLobby && this.roomCode){
@@ -954,6 +1072,9 @@ class Game extends GameState{
   if(list.length>=2&&list.every(p=>p.ready)){
    const names=list.map(p=>sanitize(p.name));
    this.bc&&this.bc.postMessage({type:"start_room",from:this.peerId,room:this.roomCode,players:names});
+   if(MqttRelay.ready){
+    MqttRelay.publishRoom(this.roomCode,{type:"start_room",from:this.peerId,room:this.roomCode,players:names});
+   }
    CloudSync.startRoom(this.roomCode, names);
    this.startRoomMatch(names);
   }
