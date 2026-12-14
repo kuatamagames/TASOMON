@@ -890,6 +890,11 @@ class Game extends GameState{
   }catch(e){
    this.peerId=Math.random().toString(36).slice(2,8);
   }
+  // Kayıtlı oyuncu isimlerini link/oda kontrolünden önce yükle (her modda aynı kalsın)
+  try{
+   const savedNames=JSON.parse(localStorage.getItem("tasomon_names")||"[]");
+   if(Array.isArray(savedNames))this.names=savedNames.map(sanitize);
+  }catch(e){this.names=[];}
   Wallet.load();
   this.initOnlineSync();
   SpriteSheetLoader.autoload();
@@ -897,7 +902,12 @@ class Game extends GameState{
 
   const urlCode = new URLSearchParams(window.location.search).get("oda");
   if (urlCode && /^\d{4}$/.test(urlCode)) {
-   this.enterLobby(urlCode);
+   if(!this.names[0]){
+    this.pendingRoomCode=urlCode;
+    this.menu();
+   }else{
+    this.enterLobby(urlCode);
+   }
   } else {
    this.menu();
   }
@@ -1108,7 +1118,14 @@ class Game extends GameState{
     if(!v){$("#reqErr").textContent="Lütfen devam etmek için bir isim gir!";$("#reqName").focus();return;}
     this.names[0]=v;
     try{localStorage.setItem("tasomon_names",JSON.stringify(this.names))}catch(e){}
-    this.audio.init();this.renderOnlineBar();this.broadcastState();this.menu();
+    this.audio.init();this.renderOnlineBar();this.broadcastState();
+    if(this.pendingRoomCode){
+     const code=this.pendingRoomCode;
+     this.pendingRoomCode=null;
+     this.enterLobby(code);
+    }else{
+     this.menu();
+    }
    };
    $("#reqSave").onclick=submitName;
    $("#reqName").onkeydown=e=>{if(e.key==="Enter")submitName()};
@@ -1413,10 +1430,45 @@ class Game extends GameState{
  renderLobby(){
   if(!this.inLobby)return;
   const list=this.getRoomPlayers();
+  const readyList=list.filter(p=>p.ready);
   const allReady=list.length>=2&&list.every(p=>p.ready);
+
+  // En az 2 kişi odadaysa ve herkes henüz hazır değilse 20 sn geri sayım başlat
+  if(list.length>=2&&!allReady){
+   if(!this.lobbyTimer){
+    this.lobbyCountdown=20;
+    this.lobbyTimer=setInterval(()=>{
+     if(!this.inLobby){clearInterval(this.lobbyTimer);this.lobbyTimer=null;return;}
+     this.lobbyCountdown--;
+     const el=$("#lobby-cd");
+     if(el)el.textContent=this.lobbyCountdown;
+     if(this.lobbyCountdown<=0){
+      clearInterval(this.lobbyTimer);this.lobbyTimer=null;
+      const curList=this.getRoomPlayers();
+      const curReady=curList.filter(p=>p.ready);
+      const startGroup=curReady.length>=2?curReady:curList;
+      if(startGroup.length>=2){
+       const names=startGroup.map(p=>sanitize(p.name));
+       const groundId=Math.floor(Math.random()*GROUNDS.length);
+       this.bc&&this.bc.postMessage({type:"start_room",from:this.peerId,room:this.roomCode,players:names,groundId});
+       if(MqttRelay.ready){
+        MqttRelay.publishRoom(this.roomCode,{type:"start_room",from:this.peerId,room:this.roomCode,players:names,groundId});
+       }
+       CloudSync.startRoom(this.roomCode, names, {groundId});
+       this.startRoomMatch(names, groundId);
+      }
+     }
+    },1000);
+   }
+  }else if(this.lobbyTimer&&(list.length<2||allReady)){
+   clearInterval(this.lobbyTimer);this.lobbyTimer=null;
+  }
+
+  const cdHtml=(list.length>=2&&!allReady)
+   ?`<br>⏱️ Otomatik başlama: <b id="lobby-cd">${this.lobbyCountdown||20}</b> sn (hazır olanlarla başlar)`:"";
   const statusMsg=list.length<2
    ?"⏳ En az 2 oyuncu gerekli. WhatsApp'tan kodu/linki gönder, arkadaşının girmesi bekleniyor…"
-   :(allReady?"🚀 Herkes hazır! Oyun başlıyor…":"✅ Oyuncular aynı odada! Herkes Hazırım / Başla tuşuna basınca oyun başlayacak.");
+   :(allReady?"🚀 Herkes hazır! Oyun başlıyor…":`✅ ${readyList.length}/${list.length} oyuncu hazır.${cdHtml}`);
   const o=$("#ov");o.style.display="flex";
   o.innerHTML=`<div class="box">
    <div class="room-badge">ODA #${this.roomCode}</div>
@@ -1448,6 +1500,7 @@ class Game extends GameState{
   $("#btnLeave").onclick=()=>{
    const oldCode=this.roomCode;
    this.inLobby=false;this.myReady=false;this.roomCode=null;this.roomMembers=[];
+   if(this.lobbyTimer){clearInterval(this.lobbyTimer);this.lobbyTimer=null;}
    if(this.unsubMeta){this.unsubMeta();this.unsubMeta=null;}
    CloudSync.leaveRoom(oldCode, this.peerId);
    this.broadcastState();this.onlineMenu();
@@ -1458,6 +1511,7 @@ class Game extends GameState{
  checkLobbyStart(){
   const list=this.getRoomPlayers();
   if(list.length>=2&&list.every(p=>p.ready)){
+   if(this.lobbyTimer){clearInterval(this.lobbyTimer);this.lobbyTimer=null;}
    const names=list.map(p=>sanitize(p.name));
    const groundId=Math.floor(Math.random()*GROUNDS.length);
    this.bc&&this.bc.postMessage({type:"start_room",from:this.peerId,room:this.roomCode,players:names,groundId});
@@ -1472,6 +1526,7 @@ class Game extends GameState{
  startRoomMatch(names, groundId){
   if(!this.inLobby)return;
   this.inLobby=false;this.myReady=false;
+  if(this.lobbyTimer){clearInterval(this.lobbyTimer);this.lobbyTimer=null;}
   if(this.unsubMeta){this.unsubMeta();this.unsubMeta=null;}
   const roomList = this.getRoomPlayers();
   this.roomSeatIds = roomList.map(p=>p.id);
@@ -1804,11 +1859,12 @@ class Game extends GameState{
 
  onTurnResult(m){
   if(!this.roomCode)return;
+  if(this.waitResultTimer){clearTimeout(this.waitResultTimer);this.waitResultTimer=null;}
   const stateMap=new Map((m.state||[]).map(s=>[s.uid,s]));
   for(const p of this.pogs){
    const s=stateMap.get(p.uid);
    if(s){
-    p.x=s.nx*this.r.W;p.y=s.ny*this.r.H;p.z=0;p.vx=0;p.vy=0;p.vz=0;p.air=false;p.up=!!s.up;
+    p.x=s.nx*this.r.W;p.y=s.ny*this.r.H;p.z=0;p.vx=0;p.vy=0;p.vz=0;p.air=false;p.up=!!s.up;p.up0=!!s.up;p.ang=0;p.w=0;
    }
   }
   this.syncedNextTurn=typeof m.nextTurn==="number"?m.nextTurn:this.nextTurnIdx();
@@ -1918,15 +1974,29 @@ class Game extends GameState{
     this.applyCollect(this.pogs.filter(p=>p.up).map(p=>p.uid));
    }else{
     this.phase="wait_result";
+    // Paket gecikir/kaybolursa son tasoda donmaması için 3 sn güvenlik zaman aşımı
+    if(this.waitResultTimer)clearTimeout(this.waitResultTimer);
+    this.waitResultTimer=setTimeout(()=>{
+     if(this.phase==="wait_result"){
+      this.waitResultTimer=null;
+      this.applyCollect(this.pogs.filter(p=>p.up).map(p=>p.uid));
+     }
+    },3000);
    }
    return;
   }
   this.applyCollect(null);
  }
  applyCollect(wonUids){
+  if(this.waitResultTimer){clearTimeout(this.waitResultTimer);this.waitResultTimer=null;}
   const win=wonUids?this.pogs.filter(p=>wonUids.includes(p.uid)):this.pogs.filter(p=>p.up);
   this.phase="collect";
-  if(!win.length){this.r.banner={txt:"Dönmedi!",t:1,m:1};return this.regroup()}
+  if(!win.length){
+   // Donmayı önlemek için kalan tüm tasoların fizik/uçuş durumunu temizle
+   this.pogs.forEach(p=>{p.air=false;p.z=0;p.vz=0;p.vx=0;p.vy=0;p.col=null});
+   this.r.banner={txt:"Dönmedi!",t:1,m:1};
+   return this.regroup();
+  }
   const tp=this.chipPos(this.turn);
   win.forEach((p,i)=>{p.up=true;p.col={k:-i*.12,sx:p.x,sy:p.y,tx:tp.x,ty:tp.y}});
   this.audio.win();this.r.banner={txt:"+"+win.length+" TASO!",t:1,m:1};
