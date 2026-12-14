@@ -41,7 +41,7 @@ button:active:not(:disabled){transform:scale(.97)}
 .cell.lost{opacity:0.45;filter:grayscale(0.75)}
 .bd{position:absolute;top:2px;right:2px;background:#e63946;color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:bold}
 .bd-lost{position:absolute;top:4px;left:50%;transform:translateX(-50%);background:rgba(220,38,38,.92);color:#fff;border-radius:6px;padding:2px 6px;font-size:9px;font-weight:900;white-space:nowrap;z-index:2;box-shadow:0 2px 4px rgba(0,0,0,.5)}
-.rk{display:flex;justify-content:space-between;padding:7px 10px;margin:5px 0;border-radius:10px;background:rgba(255,255,255,.07)}
+.rk{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;margin:6px 0;border-radius:10px;background:rgba(255,255,255,.07)}
 #sty{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:8px;z-index:2;transition:opacity .2s}
 #sty.off{opacity:.35;pointer-events:none}
 #sty button{width:64px;padding:6px 2px;border-radius:12px;border:2px solid #3a5a4a;background:var(--panel);display:flex;flex-direction:column;align-items:center;gap:1px}
@@ -60,7 +60,8 @@ button:active:not(:disabled){transform:scale(.97)}
 #tm.hot{color:#ff3b30;animation:pu .5s infinite,shk .1s infinite}
 @keyframes pu{50%{scale:1.15}}@keyframes shk{25%{rotate:-3deg}75%{rotate:3deg}}
 .box details{margin-top:14px;font-size:13px;text-align:left}.box summary{cursor:pointer}
-.room-badge{display:inline-block;background:#1d4ed8;color:#fff;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:bold;margin:4px 0;letter-spacing:1px}
+.room-badge{display:inline-block;background:#1d4ed8;color:#fff;padding:4px 12px;border-radius:99px;font-size:13px;font-weight:bold;margin:4px 0;letter-spacing:2px}
+.lobby-status{font-size:12px;padding:6px 10px;border-radius:8px;background:rgba(255,210,63,.12);border:1px solid rgba(255,210,63,.35);margin-top:10px}
 </style>
 </head>
 <body>
@@ -197,7 +198,7 @@ class Dex155Catalog{
 const CHARS=Dex155Catalog.build(),PAL=CHARS.map(x=>x.p);
 const pickType=t=>{const L=CHARS.filter(c=>c.t===t),W=L.map(c=>4-c.r);let x=Math.random()*W.reduce((a,b)=>a+b,0);for(let i=0;i<L.length;i++){x-=W[i];if(x<=0)return L[i].id-1}return L[0].id-1};
 
-/* ---------- Envanter (Sahip Olunanlar + Kaybedilenler Senkron) ---------- */
+/* ---------- Envanter ---------- */
 const Inv={
  d:{}, lost:{},
  load(){
@@ -240,32 +241,27 @@ function logoSVG(){
  for(let i=14;i>=1;i--)s+=`<g transform="translate(${i*.5},${i*1.1})">`+tx(["#0F296A",16],i>7?"#0a1a4a":"#0F296A")+"</g>";
  return s+tx(["#050a24",21],"#050a24")+tx(["#1D4ED8",14],"#1D4ED8")+tx(["#0F296A",2],"url(#gd)")+tx(["none",0],"url(#hl)")+"</g></svg>"}
 
-/* ---------- SpriteSheetLoader (Senkronize & Optimize + Arka Yüz Görseli) ---------- */
+/* ---------- SpriteSheetLoader ---------- */
 class SpriteSheetLoader{
  static cache={};static backImg=null;static INNER=.94;static SIZE=160;static isLoading=false;
  static get(id){return SpriteSheetLoader.cache[id]}
  static count(){return Object.keys(SpriteSheetLoader.cache).length}
  static loadBack(src=IMG_DIR+"taso_arka.png"){
   return new Promise(res=>{
-   const im=new Image();
-   im.crossOrigin="anonymous";
+   const im=new Image();im.crossOrigin="anonymous";
    im.onload=()=>{SpriteSheetLoader.backImg=im;res(true)};
-   im.onerror=()=>res(false);
-   im.src=src;
+   im.onerror=()=>res(false);im.src=src;
   });
  }
  static load(src,start,grid=4){
   return new Promise(res=>{
-   const im=new Image();
-   im.crossOrigin="anonymous";
+   const im=new Image();im.crossOrigin="anonymous";
    im.onload=()=>{try{res(SpriteSheetLoader.slice(im,start,grid))}catch(e){res(0)}};
-   im.onerror=()=>res(0);
-   im.src=src;
+   im.onerror=()=>res(0);im.src=src;
   });
  }
  static slice(im,start,grid=4){
-  const total=grid*grid;
-  const cw=im.naturalWidth/grid,ch=im.naturalHeight/grid,S=SpriteSheetLoader.SIZE;
+  const total=grid*grid,cw=im.naturalWidth/grid,ch=im.naturalHeight/grid,S=SpriteSheetLoader.SIZE;
   const tmp=document.createElement("canvas");tmp.width=cw;tmp.height=ch;
   const t=tmp.getContext("2d",{willReadFrequently:true});let n=0;
   for(let i=0;i<total;i++){
@@ -290,14 +286,9 @@ class SpriteSheetLoader{
   if(SpriteSheetLoader.isLoading)return SpriteSheetLoader.count();
   SpriteSheetLoader.isLoading=true;
   const known=[
-   ["1797227688028_2.jpg",1,4],
-   ["1797228363296.jpg",1,4],
-   ["1797228599981.jpg",17,4],
-   ["1797228590703.jpg",33,4],
-   ["1797228579657.jpg",77,4],
-   ["1797228569855.jpg",93,4],
-   ["1797228559444.jpg",109,4],
-   ["taso_rare_152_155.jpg",152,2]
+   ["1797227688028_2.jpg",1,4],["1797228363296.jpg",1,4],["1797228599981.jpg",17,4],
+   ["1797228590703.jpg",33,4],["1797228579657.jpg",77,4],["1797228569855.jpg",93,4],
+   ["1797228559444.jpg",109,4],["taso_rare_152_155.jpg",152,2]
   ];
   const jobs=known.map(([fn,start,grid])=>SpriteSheetLoader.load(IMG_DIR+fn,start,grid));
   for(let s=1;s<=145;s+=16){
@@ -309,12 +300,10 @@ class SpriteSheetLoader{
   SpriteSheetLoader.isLoading=false;
   return results.filter(x=>typeof x==="number").reduce((a,b)=>a+b,0);
  }
- static autoload(){
-  SpriteSheetLoader.loadAllOriginals();
- }
+ static autoload(){SpriteSheetLoader.loadAllOriginals()}
 }
 
-/* ---------- SheetDB (IndexedDB Kalıcı Kayıt) ---------- */
+/* ---------- SheetDB ---------- */
 const SheetDB={
  open(){return new Promise((res,rej)=>{const q=indexedDB.open("tasomon",2);q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains("s"))q.result.createObjectStore("s",{keyPath:"start"})};q.onsuccess=()=>res(q.result);q.onerror=()=>rej()})},
  async put(start,url,grid=4){try{const d=await this.open();d.transaction("s","readwrite").objectStore("s").put({start,url,grid})}catch(e){}},
@@ -338,9 +327,8 @@ function drawPog(c,x,y,r,o){
  c.beginPath();c.arc(0,0,r,0,TAU);c.fillStyle=g;c.fill();c.lineWidth=1.5;c.strokeStyle="rgba(0,0,0,.5)";c.stroke();
  const ir=r*.8;c.save();c.beginPath();c.arc(0,0,ir,0,TAU);c.clip();
  if(o.face==="back"){
-  if(SpriteSheetLoader.backImg){
-   c.drawImage(SpriteSheetLoader.backImg,-ir,-ir,ir*2,ir*2);
-  }else{
+  if(SpriteSheetLoader.backImg)c.drawImage(SpriteSheetLoader.backImg,-ir,-ir,ir*2,ir*2);
+  else{
    const b=c.createRadialGradient(0,0,0,0,0,ir);b.addColorStop(0,"#fff");b.addColorStop(.3,PCOL[o.owner%4]);b.addColorStop(1,"#1a1a2a");
    c.fillStyle=b;c.fillRect(-ir,-ir,ir*2,ir*2);c.strokeStyle="rgba(255,255,255,.55)";c.lineWidth=2;
    for(let i=1;i<4;i++){c.beginPath();c.arc(0,0,ir*i/4,0,TAU);c.stroke()}
@@ -352,10 +340,8 @@ function drawPog(c,x,y,r,o){
   for(let i=0;i<8;i++){c.beginPath();c.moveTo(0,0);c.arc(0,0,ir*1.2,i*TAU/8,i*TAU/8+TAU/16);c.fill()}
   CHARS[o.art].draw(c,ir*.5);c.font=(ir*.32)+"px sans-serif";c.textAlign="center";c.textBaseline="middle";c.fillText(CHARS[o.art].ic,ir*.62,-ir*.62);c.textBaseline="alphabetic";
  }
- c.restore();
- c.strokeStyle="rgba(255,255,255,.5)";c.lineWidth=2;c.beginPath();c.arc(0,0,ir,0,TAU);c.stroke();
- c.fillStyle="rgba(255,255,255,.22)";c.beginPath();c.ellipse(-r*.3,-r*.45,r*.4,r*.18,-.6,0,TAU);c.fill();
- c.restore();
+ c.restore();c.strokeStyle="rgba(255,255,255,.5)";c.lineWidth=2;c.beginPath();c.arc(0,0,ir,0,TAU);c.stroke();
+ c.fillStyle="rgba(255,255,255,.22)";c.beginPath();c.ellipse(-r*.3,-r*.45,r*.4,r*.18,-.6,0,TAU);c.fill();c.restore();
 }
 
 const PK=[["#1fa84a","DORTİO","YEŞİL",0,"D"],["#ffd21f","LEYS","SARI",24,"E"],["#ff7a1a","DORTİO","ATEŞ",3,"A"],["#2b7be4","RAFLIS","MAVİ",6,"S"]];
@@ -527,7 +513,7 @@ class InputController{
 
 /* ---------- Oyun Durumu ve Akış ---------- */
 class GameState{
- constructor(){this.pogs=[];this.players=[];this.phase="setup";this.aim=null;this.turn=0;this.cfg={n:2,ai:1,stake:2,ground:0};this.names=[];this.roomCode=null;this.aiTimer=null;this.bc=null;this.onlinePeers=new Map()}
+ constructor(){this.pogs=[];this.players=[];this.phase="setup";this.aim=null;this.turn=0;this.cfg={n:2,ai:1,stake:2,ground:0};this.names=[];this.roomCode=null;this.inLobby=false;this.myReady=false;this.aiTimer=null;this.bc=null;this.onlinePeers=new Map()}
  get cur(){return this.players[this.turn]}
 }
 
@@ -544,26 +530,40 @@ class Game extends GameState{
   this.menu();requestAnimationFrame(t=>this.loop(t));
  }
 
- /* ---------- Online Oda & Oyuncu Senkronizasyonu ---------- */
+ /* ---------- Online Oda & Bekleme Lobisi Senkronizasyonu ---------- */
  initOnlineSync(){
   try{
    this.bc=new BroadcastChannel("tasomon_online_v1");
    this.bc.onmessage=e=>{
     const m=e.data;if(!m||m.from===this.peerId)return;
     if(m.type==="ping"||m.type==="pong"){
-     this.onlinePeers.set(m.from,{name:m.name,room:m.room,ts:Date.now()});
-     if(m.type==="ping")this.bc.postMessage({type:"pong",from:this.peerId,name:this.names[0]||"Oyuncu 1",room:this.roomCode});
+     this.onlinePeers.set(m.from,{name:m.name,room:m.room,ready:!!m.ready,ts:Date.now()});
+     if(m.type==="ping")this.bc.postMessage({type:"pong",from:this.peerId,name:this.names[0]||"Oyuncu 1",room:this.roomCode,ready:this.myReady});
      this.renderOnlineBar();
+     if(this.inLobby)this.renderLobby();
+    }else if(m.type==="start_room"&&this.inLobby&&m.room===this.roomCode){
+     this.startRoomMatch(m.players);
     }
    };
    setInterval(()=>{
-    this.bc&&this.bc.postMessage({type:"ping",from:this.peerId,name:this.names[0]||"Oyuncu 1",room:this.roomCode});
+    this.bc&&this.bc.postMessage({type:"ping",from:this.peerId,name:this.names[0]||"Oyuncu 1",room:this.roomCode,ready:this.myReady});
     const now=Date.now();
-    for(const[k,v]of this.onlinePeers)if(now-v.ts>7000)this.onlinePeers.delete(k);
+    for(const[k,v]of this.onlinePeers)if(now-v.ts>6000)this.onlinePeers.delete(k);
     this.renderOnlineBar();
-   },2500);
+    if(this.inLobby)this.renderLobby();
+   },1500);
   }catch(e){}
   this.renderOnlineBar();
+ }
+ broadcastState(){
+  this.bc&&this.bc.postMessage({type:"ping",from:this.peerId,name:this.names[0]||"Oyuncu 1",room:this.roomCode,ready:this.myReady});
+ }
+ getRoomPlayers(){
+  const me={id:this.peerId,name:this.names[0]||"Oyuncu 1",ready:this.myReady,me:true};
+  const peers=[...this.onlinePeers.entries()]
+   .filter(([,v])=>v.room===this.roomCode)
+   .map(([id,v])=>({id,name:v.name||"Oyuncu",ready:!!v.ready,me:false}));
+  return[me,...peers].sort((a,b)=>a.id.localeCompare(b.id));
  }
  renderOnlineBar(){
   const el=$("#ob-list");if(!el)return;
@@ -571,11 +571,6 @@ class Game extends GameState{
   const items=[`<span class="ob-pill"><span class="ob-dot"></span>${sanitize(me)} (Sen)${this.roomCode?` #${this.roomCode}`:""}</span>`];
   for(const p of this.onlinePeers.values()){
    items.push(`<span class="ob-pill"><span class="ob-dot"></span>${sanitize(p.name)}${p.room?` #${p.room}`:""}</span>`);
-  }
-  if(this.players.length){
-   this.players.filter(p=>p.ai).forEach(p=>{
-    items.push(`<span class="ob-pill"><span class="ob-dot"></span>${sanitize(p.name)} 🤖</span>`);
-   });
   }
   el.innerHTML=items.join("");
  }
@@ -592,7 +587,7 @@ class Game extends GameState{
  clearTimers(){if(this.aiTimer){clearTimeout(this.aiTimer);this.aiTimer=null}}
 
  menu(){
-  this.clearTimers();this.phase="setup";const o=$("#ov");o.style.display="flex";Inv.load();
+  this.clearTimers();this.inLobby=false;this.myReady=false;this.phase="setup";const o=$("#ov");o.style.display="flex";Inv.load();
   try{this.names=JSON.parse(localStorage.getItem("tasomon_names")||"[]")}catch(e){this.names=[]}
   if(!Array.isArray(this.names))this.names=[];this.names=this.names.map(sanitize);
   o.innerHTML=`<div class="box">
@@ -614,7 +609,7 @@ class Game extends GameState{
     <div id="ss" style="margin-top:6px;font-size:12px"></div>
    </details>
   </div>`;
-  const sv=()=>{this.names[0]=sanitize($("#nmi").value.trim());try{localStorage.setItem("tasomon_names",JSON.stringify(this.names))}catch(e){}this.renderOnlineBar()};
+  const sv=()=>{this.names[0]=sanitize($("#nmi").value.trim());try{localStorage.setItem("tasomon_names",JSON.stringify(this.names))}catch(e){}this.renderOnlineBar();this.broadcastState()};
   $("#nmi").onchange=sv;
   $("#b1").onclick=()=>{this.audio.init();sv();this.roomCode=null;this.setup()};
   $("#b2").onclick=()=>{sv();this.album(false)};
@@ -663,6 +658,7 @@ class Game extends GameState{
  }
 
  onlineMenu(){
+  this.inLobby=false;this.myReady=false;
   const o=$("#ov");o.style.display="flex";
   const genCode=()=>String(1000+Math.floor(Math.random()*9000));
   const autoCode=genCode();
@@ -683,14 +679,74 @@ class Game extends GameState{
   $("#mkRoom").onclick=()=>{
    const v=$("#customCode").value.replace(/\D/g,"").slice(0,4);
    if(v.length!==4){$("#customCode").focus();return}
-   this.audio.init();this.roomCode=v;this.cfg.n=2;this.cfg.ai=1;this.renderOnlineBar();this.begin();
+   this.audio.init();this.enterLobby(v);
   };
   $("#jnRoom").onclick=()=>{
    const v=$("#rmCode").value.replace(/\D/g,"").slice(0,4);
    if(v.length!==4){$("#rmCode").placeholder="4 hane gir!";return}
-   this.audio.init();this.roomCode=v;this.cfg.n=2;this.cfg.ai=1;this.renderOnlineBar();this.begin();
+   this.audio.init();this.enterLobby(v);
   };
   $("#bkRoom").onclick=()=>this.menu();
+ }
+
+ enterLobby(code){
+  this.roomCode=code;this.inLobby=true;this.myReady=false;
+  this.cfg.ai=0;
+  this.broadcastState();
+  this.renderLobby();
+ }
+
+ renderLobby(){
+  if(!this.inLobby)return;
+  const list=this.getRoomPlayers();
+  const allReady=list.length>=2&&list.every(p=>p.ready);
+  const statusMsg=list.length<2
+   ?"⏳ En az 2 oyuncu gerekli. Arkadaşının aynı kodla odaya girmesi bekleniyor…"
+   :(allReady?"🚀 Herkes hazır! Oyun başlıyor…":"✅ Oyuncular odada! Herkes Başla tuşuna bastığında oyun başlayacak.");
+  const o=$("#ov");o.style.display="flex";
+  o.innerHTML=`<div class="box">
+   <div class="room-badge">ODA #${this.roomCode}</div>
+   <h2>Bekleme Odası</h2>
+   <p>Bu kodu arkadaşlarına ver; odaya girip <b>Başla</b> tuşuna bastıklarında oyun başlar.</p>
+   <div style="margin:10px 0">
+    ${list.map(p=>`<div class="rk" style="border-left:5px solid ${p.me?"#ffd23f":"#3da5ff"}">
+     <span><b>${sanitize(p.name)}</b>${p.me?" (Sen)":""}</span>
+     <span>${p.ready?"✅ Hazır":"⏳ Bekleniyor"}</span>
+    </div>`).join("")}
+   </div>
+   <div class="lobby-status">${statusMsg}</div>
+   <button class="go ${this.myReady?"alt":""}" id="btnReady">${this.myReady?"↩ Hazır İptal":"▶ Başla (Hazırım)"}</button>
+   <button class="go" id="btnLeave" style="margin-top:8px;background:#3a5a4a;color:#fff">← Odadan Çık</button>
+  </div>`;
+  $("#btnReady").onclick=()=>{
+   this.audio.init();
+   this.myReady=!this.myReady;
+   this.broadcastState();
+   this.renderLobby();
+   this.checkLobbyStart();
+  };
+  $("#btnLeave").onclick=()=>{
+   this.inLobby=false;this.myReady=false;this.roomCode=null;
+   this.broadcastState();this.onlineMenu();
+  };
+  if(allReady)this.checkLobbyStart();
+ }
+
+ checkLobbyStart(){
+  const list=this.getRoomPlayers();
+  if(list.length>=2&&list.every(p=>p.ready)){
+   const names=list.map(p=>sanitize(p.name));
+   this.bc&&this.bc.postMessage({type:"start_room",from:this.peerId,room:this.roomCode,players:names});
+   this.startRoomMatch(names);
+  }
+ }
+
+ startRoomMatch(names){
+  this.inLobby=false;this.myReady=false;
+  this.cfg.n=Math.max(2,Math.min(4,names.length));
+  this.cfg.ai=0;
+  this.names=names.slice();
+  this.begin();
  }
 
  album(all){
@@ -732,7 +788,7 @@ class Game extends GameState{
   this.clearTimers();const c=this.cfg,nm=this.names;this.pogs=[];
   this.players=Array.from({length:c.n},(_,i)=>{
    const ai=i>0&&!!c.ai;
-   const rName=(ai&&this.roomCode)?`Rakip (#${this.roomCode})`:(ai?"Bot "+i:(nm[i]||"Oyuncu "+(i+1)));
+   const rName=ai?"Bot "+i:(nm[i]||"Oyuncu "+(i+1));
    return{name:rName,ai,color:PCOL[i],coll:[],picks:[],score:0,count:0};
   });
   this.turn=0;this.r.ground=c.ground;this.r.resize();this.phys.ground=GROUNDS[c.ground];this.hud();this.shop(0);
