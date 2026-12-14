@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -12,6 +11,9 @@
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:"Trebuchet MS",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
 body{display:flex;flex-direction:column}
+#online-bar{display:flex;align-items:center;gap:6px;padding:4px 8px;background:rgba(5,14,10,.92);border-bottom:1px solid rgba(255,210,63,.25);font-size:11px;overflow-x:auto;white-space:nowrap}
+.ob-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15)}
+.ob-dot{width:7px;height:7px;border-radius:50%;background:#4cd964;box-shadow:0 0 6px #4cd964}
 #hud{display:flex;gap:6px;padding:6px;justify-content:center}
 .chip{flex:1;max-width:190px;padding:6px 9px;border-radius:12px;background:var(--panel);border:2px solid var(--c);font-size:13px;display:flex;justify-content:space-between;gap:6px;transition:transform .2s,background .2s,box-shadow .2s;white-space:nowrap;overflow:hidden}
 .chip.on{transform:scale(1.07);box-shadow:0 0 14px var(--c);background:var(--c);color:#111}
@@ -62,6 +64,7 @@ button:active:not(:disabled){transform:scale(.97)}
 </style>
 </head>
 <body>
+<div id="online-bar"><span class="ob-dot"></span><b>Online:</b> <span id="ob-list">Bağlanıyor…</span></div>
 <div id="hud"></div>
 <div id="stage"><canvas id="cv"></canvas><div id="tm"></div></div>
 <div id="info"></div>
@@ -163,7 +166,7 @@ function genDraw(c,k,h){
  else if(t==="S"||t==="B")po(c,[[K*.7,K*.5],[K*1.4,K*.1],[K*1.3,K*.9]],hx(b,.8,0));
  else if(tl===0)po(c,[[K*.7,K*.7],[K*1.3,K*.5],[K*1.1,K]],b);
  else if(tl===1){c.beginPath();c.arc(K,K*.5,K*.35,.5,TAU*.85);c.lineWidth=6;c.strokeStyle=b;c.stroke()}
- if(t==="H"){c.beginPath();c.arc(0,-K*.1,K,Math.PI,0);c.lineTo(K,K*.9);c.quadraticCurveTo(K*.67,K*.5,K*.33,K*.9);c.quadraticCurveTo(0,K*.5,-K*.33,K*.9);c.quadraticCurveTo(-K*.67,K*.5,-K,K*.9);c.closePath();c.fillStyle=b;c.fill();c.lineWidth=2;c.strokeStyle=ST;c.stroke()}
+ if(t==="H"){c.beginPath();c.arc(0,-K*.1,k,Math.PI,0);c.lineTo(K,K*.9);c.quadraticCurveTo(K*.67,K*.5,K*.33,K*.9);c.quadraticCurveTo(0,K*.5,-K*.33,K*.9);c.quadraticCurveTo(-K*.67,K*.5,-K,K*.9);c.closePath();c.fillStyle=b;c.fill();c.lineWidth=2;c.strokeStyle=ST;c.stroke()}
  else{
   if(e===0)for(const s of[-1,1])po(c,[[s*K*.25,-K*.6],[s*K*.9,-K*1.45],[s*K*.85,-K*.3]],b);
   else if(e===1)for(const s of[-1,1])ci(c,s*K*.8,-K*.75,K*.38,b);
@@ -405,8 +408,6 @@ class PhysicsAnalyzer{
   for(let i=ps.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[ps[i],ps[j]]=[ps[j],ps[i]]}
   ps.forEach((p,i)=>{const a=Math.random()*TAU,d=Math.random()*r*.28;p.layer=i;p.x=cx+Math.cos(a)*d;p.y=cy+Math.sin(a)*d});
   return ps}
- static cat(ps,cx,cy,R){const n=ps.length;if(!n)return 0;let mx=0,my=0;ps.forEach(p=>{mx+=p.x;my+=p.y});mx/=n;my/=n;
-  const sp=ps.reduce((a,p)=>a+Math.hypot(p.x-mx,p.y-my),0)/n;return n<=1||sp>R*1.6?2:n>=5?0:1}
  strike(ps,hx,hy,pw,cx,cy,R,st){
   const n0=ps.length,cat=PhysicsAnalyzer.cat(ps,cx,cy,R),cm=MATRIX[cat][st]*this.ground.m[st];
   const center=1-Math.min(1,Math.hypot(hx-cx,hy-cy)/(R*1.2)),k=pw/100,chaos=pw>90?(pw-90)/10:0;let n=0;
@@ -422,6 +423,8 @@ class PhysicsAnalyzer{
    p.vx=(ux*ca-uy*sa)*sp;p.vy=(ux*sa+uy*ca)*sp;if(vz===0&&sp<20)p.vx=p.vy=0;
    if(p.air||p.vx||p.vy)n++;
   });return n}
+ static cat(ps,cx,cy,R){const n=ps.length;if(!n)return 0;let mx=0,my=0;ps.forEach(p=>{mx+=p.x;my+=p.y});mx/=n;my/=n;
+  const sp=ps.reduce((a,p)=>a+Math.hypot(p.x-mx,p.y-my),0)/n;return n<=1||sp>R*1.6?2:n>=5?0:1}
  step(ps,dt,W,H,R){
   let busy=false;const mv=p=>p.vx||p.vy;
   for(const p of ps){
@@ -524,7 +527,7 @@ class InputController{
 
 /* ---------- Oyun Durumu ve Akış ---------- */
 class GameState{
- constructor(){this.pogs=[];this.players=[];this.phase="setup";this.aim=null;this.turn=0;this.cfg={n:2,ai:1,stake:2,ground:0};this.names=[];this.roomCode=null;this.aiTimer=null}
+ constructor(){this.pogs=[];this.players=[];this.phase="setup";this.aim=null;this.turn=0;this.cfg={n:2,ai:1,stake:2,ground:0};this.names=[];this.roomCode=null;this.aiTimer=null;this.bc=null;this.onlinePeers=new Map()}
  get cur(){return this.players[this.turn]}
 }
 
@@ -534,10 +537,49 @@ class Game extends GameState{
   this.phys.onLand=p=>{const n=performance.now();if(n-this.lastLand>45){this.audio.land();this.lastLand=n}this.r.burst(p.x,p.y,5,.4,true)};
   this.input=new InputController($("#cv"),{down:(x,y)=>this.down(x,y),move:(x,y)=>this.move(x,y),up:()=>this.up()});
   addEventListener("resize",()=>{const f=this.r.resize();if(f)this.pogs.forEach(p=>{p.x*=f.fx;p.y*=f.fy;p.r=this.r.R})});
+  this.peerId=Math.random().toString(36).slice(2,7);
+  this.initOnlineSync();
   SpriteSheetLoader.autoload();
   SheetDB.all().then(a=>a.forEach(x=>SpriteSheetLoader.load(x.url,x.start,x.grid||4)));
   this.menu();requestAnimationFrame(t=>this.loop(t));
  }
+
+ /* ---------- Online Oda & Oyuncu Senkronizasyonu ---------- */
+ initOnlineSync(){
+  try{
+   this.bc=new BroadcastChannel("tasomon_online_v1");
+   this.bc.onmessage=e=>{
+    const m=e.data;if(!m||m.from===this.peerId)return;
+    if(m.type==="ping"||m.type==="pong"){
+     this.onlinePeers.set(m.from,{name:m.name,room:m.room,ts:Date.now()});
+     if(m.type==="ping")this.bc.postMessage({type:"pong",from:this.peerId,name:this.names[0]||"Oyuncu 1",room:this.roomCode});
+     this.renderOnlineBar();
+    }
+   };
+   setInterval(()=>{
+    this.bc&&this.bc.postMessage({type:"ping",from:this.peerId,name:this.names[0]||"Oyuncu 1",room:this.roomCode});
+    const now=Date.now();
+    for(const[k,v]of this.onlinePeers)if(now-v.ts>7000)this.onlinePeers.delete(k);
+    this.renderOnlineBar();
+   },2500);
+  }catch(e){}
+  this.renderOnlineBar();
+ }
+ renderOnlineBar(){
+  const el=$("#ob-list");if(!el)return;
+  const me=this.names[0]||"Oyuncu 1";
+  const items=[`<span class="ob-pill"><span class="ob-dot"></span>${sanitize(me)} (Sen)${this.roomCode?` #${this.roomCode}`:""}</span>`];
+  for(const p of this.onlinePeers.values()){
+   items.push(`<span class="ob-pill"><span class="ob-dot"></span>${sanitize(p.name)}${p.room?` #${p.room}`:""}</span>`);
+  }
+  if(this.players.length){
+   this.players.filter(p=>p.ai).forEach(p=>{
+    items.push(`<span class="ob-pill"><span class="ob-dot"></span>${sanitize(p.name)} 🤖</span>`);
+   });
+  }
+  el.innerHTML=items.join("");
+ }
+
  buildMenu(){const m=document.createElement("div");m.id="sty";
   m.innerHTML=STY.map((s,i)=>`<button data-s="${i}"><b>${s.ic}</b><small>${s.n}</small><i></i></button>`).join("");$("#stage").appendChild(m);
   m.onclick=e=>{const b=e.target.closest("button");if(!b||this.phase!=="aim"||this.cur.ai||this.aim)return;this.style=+b.dataset.s;this.audio.init();this.fit()}}
@@ -545,7 +587,7 @@ class Game extends GameState{
   m.classList.toggle("off",!!this.cur&&this.cur.ai);
   m.querySelectorAll("button").forEach((b,i)=>{b.classList.toggle("sel",i===this.style);b.classList.toggle("best",i===best);b.querySelector("i").textContent=v[i]>=.9?"●●●":v[i]>=.6?"●●○":"●○○"})}
  info(t){const rc=this.roomCode?` [Oda #${this.roomCode}]`:"";$("#info").textContent=t+rc+(this.pogs.length?"  ·  Ortada: "+this.pogs.length+" taso":"")}
- hud(){$("#hud").innerHTML=this.players.map((p,i)=>`<div class="chip ${i===this.turn&&this.phase!=="over"?"on":""}" id="pc${i}" style="--c:${p.color}"><b>${p.name}${p.ai?" 🤖":""}</b><span>★ ${p.score}</span></div>`).join("")}
+ hud(){$("#hud").innerHTML=this.players.map((p,i)=>`<div class="chip ${i===this.turn&&this.phase!=="over"?"on":""}" id="pc${i}" style="--c:${p.color}"><b>${p.name}${p.ai?" 🤖":""}</b><span>★ ${p.score}</span></div>`).join("");this.renderOnlineBar()}
  chipPos(i){const a=$("#pc"+i).getBoundingClientRect(),b=$("#cv").getBoundingClientRect();return{x:a.left+a.width/2-b.left,y:a.top+a.height/2-b.top}}
  clearTimers(){if(this.aiTimer){clearTimeout(this.aiTimer);this.aiTimer=null}}
 
@@ -572,7 +614,7 @@ class Game extends GameState{
     <div id="ss" style="margin-top:6px;font-size:12px"></div>
    </details>
   </div>`;
-  const sv=()=>{this.names[0]=sanitize($("#nmi").value.trim());try{localStorage.setItem("tasomon_names",JSON.stringify(this.names))}catch(e){}};
+  const sv=()=>{this.names[0]=sanitize($("#nmi").value.trim());try{localStorage.setItem("tasomon_names",JSON.stringify(this.names))}catch(e){}this.renderOnlineBar()};
   $("#nmi").onchange=sv;
   $("#b1").onclick=()=>{this.audio.init();sv();this.roomCode=null;this.setup()};
   $("#b2").onclick=()=>{sv();this.album(false)};
@@ -623,20 +665,30 @@ class Game extends GameState{
  onlineMenu(){
   const o=$("#ov");o.style.display="flex";
   const genCode=()=>String(1000+Math.floor(Math.random()*9000));
+  const autoCode=genCode();
   o.innerHTML=`<div class="box">
    <h2>🌐 Online / Özel Oda</h2>
-   <p>4 haneli özel oda kodu oluştur veya arkadaşının kodunu gir:</p>
-   <button class="go spec" id="mkRoom">➕ Oda Oluştur</button>
-   <p style="margin-top:16px">veya oda koduna katıl:</p>
-   <input id="rmCode" class="nmi" maxlength="4" placeholder="Örn: 4829" inputmode="numeric">
+   <p>Otomatik oda kodu verildi. İstersen kendi 4 haneli kodunu yazıp arkadaşınla paylaş:</p>
+   <div style="display:flex;gap:6px;align-items:center;margin:8px 0">
+    <input id="customCode" class="nmi" maxlength="4" value="${autoCode}" placeholder="Örn: 4829" inputmode="numeric" style="font-size:20px;font-weight:900;letter-spacing:4px">
+    <button class="o" id="rndCode" style="flex:0 0 auto;padding:10px 12px" title="Yeni kod üret">🎲</button>
+   </div>
+   <button class="go spec" id="mkRoom">➕ Bu Kodla Oda Kur</button>
+   <p style="margin-top:16px">veya arkadaşının koduna katıl:</p>
+   <input id="rmCode" class="nmi" maxlength="4" placeholder="Arkadaşının 4 haneli kodu" inputmode="numeric">
    <button class="go alt" id="jnRoom">🚪 Odaya Katıl</button>
    <button class="go" id="bkRoom" style="margin-top:14px">← Menü</button>
   </div>`;
-  $("#mkRoom").onclick=()=>{this.audio.init();this.roomCode=genCode();this.cfg.n=2;this.cfg.ai=1;this.begin()};
+  $("#rndCode").onclick=()=>{$("#customCode").value=genCode()};
+  $("#mkRoom").onclick=()=>{
+   const v=$("#customCode").value.replace(/\D/g,"").slice(0,4);
+   if(v.length!==4){$("#customCode").focus();return}
+   this.audio.init();this.roomCode=v;this.cfg.n=2;this.cfg.ai=1;this.renderOnlineBar();this.begin();
+  };
   $("#jnRoom").onclick=()=>{
    const v=$("#rmCode").value.replace(/\D/g,"").slice(0,4);
    if(v.length!==4){$("#rmCode").placeholder="4 hane gir!";return}
-   this.audio.init();this.roomCode=v;this.cfg.n=2;this.cfg.ai=1;this.begin();
+   this.audio.init();this.roomCode=v;this.cfg.n=2;this.cfg.ai=1;this.renderOnlineBar();this.begin();
   };
   $("#bkRoom").onclick=()=>this.menu();
  }
@@ -733,7 +785,7 @@ class Game extends GameState{
   this.pogs=this.phys.spawn(list,this.r.CX,this.r.CY,this.r.R);$("#ov").style.display="none";this.turn=0;this.startTurn();
  }
  startTurn(){
-  this.clearTimers();this.phase="aim";this.aim=null;this.tl=5;this.hud();const cur=this.cur;
+  this.clearTimers();this.phase="aim";this.aim=null;this.tl=7;this.hud();const cur=this.cur;
   if(cur.ai){const v=this.effs();this.style=Math.random()<.85?v.indexOf(Math.max(...v)):Math.random()*3|0}
   this.fit();
   this.info(cur.ai?cur.name+" düşünüyor… ("+STY[this.style].n+")":cur.name+": yan menüden stili seç, kuleye bas-basılı tut, bırakınca vur!");
@@ -796,6 +848,8 @@ class Game extends GameState{
      if(p.owner!==this.turn){
       if(this.turn===0)Inv.add(p.art+1);
       if(p.owner===0)Inv.lose(p.art+1);
+      const loser=this.players[p.owner];
+      if(loser&&loser.count>0)loser.count--;
      }
      p.dead=true;this.r.burst(p.col.tx,p.col.ty,10,.5);this.audio.tone(900,1400,.1,.12);this.hud();
     }
@@ -815,5 +869,3 @@ new Game();
 </script>
 </body>
 </html>
-
-```
