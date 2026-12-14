@@ -11,7 +11,6 @@
   --panel:rgba(12,24,20,.86);
   --panel2:#15291f;
   --acc:#ffd23f;
-  box-sizing:border-box;
   padding-top:env(safe-area-inset-top,0px);
   padding-bottom:env(safe-area-inset-bottom,0px);
 }
@@ -403,12 +402,96 @@ button:active:not(:disabled){transform:scale(.97)}
   35%{transform:translateY(-30px) rotateY(540deg) scale(1.14)}
   100%{transform:translateY(0) rotateY(var(--end-rot,0deg)) scale(1)}
 }
+#cal-btn{
+  position:absolute;
+  top:8px;
+  left:8px;
+  z-index:6;
+  padding:5px 10px;
+  border-radius:999px;
+  border:1px solid rgba(255,210,63,.6);
+  background:rgba(12,24,20,.88);
+  color:#ffd23f;
+  font-size:11px;
+  font-weight:800;
+  cursor:pointer;
+  box-shadow:0 4px 12px rgba(0,0,0,.35);
+}
+#cal-drawer{
+  position:absolute;
+  top:40px;
+  left:8px;
+  z-index:6;
+  width:248px;
+  padding:10px 12px;
+  border-radius:14px;
+  border:1px solid rgba(255,210,63,.55);
+  background:rgba(10,20,16,.95);
+  color:#fff;
+  font-size:11px;
+  display:none;
+  box-shadow:0 10px 28px rgba(0,0,0,.55);
+  backdrop-filter:blur(4px);
+}
+#cal-drawer.open{display:block}
+#cal-drawer label{display:flex;justify-content:space-between;align-items:center;margin:6px 0 2px;font-weight:700;color:#e5e7eb}
+#cal-drawer input[type="range"]{width:100%;accent-color:#ffd23f;cursor:pointer}
+#cal-drawer select{
+  width:100%;
+  padding:4px 6px;
+  border-radius:8px;
+  background:#0b1a13;
+  color:#fff;
+  border:1px solid #3a5a4a;
+  margin-bottom:4px;
+  font:inherit;
+}
+.cal-row{display:flex;gap:6px;margin-top:8px}
+.cal-row button{
+  flex:1;
+  padding:5px 6px;
+  border-radius:8px;
+  border:0;
+  font-size:10px;
+  font-weight:800;
+  cursor:pointer;
+}
 </style>
 </head>
 <body>
 <div id="online-bar"><span class="ob-dot"></span><b>Online:</b> <span id="ob-list">Bağlanıyor…</span></div>
 <div id="hud"></div>
-<div id="stage"><canvas id="cv"></canvas><div id="tm"></div></div>
+<div id="stage">
+  <canvas id="cv"></canvas>
+  <div id="tm"></div>
+  <button id="cal-btn" type="button">🎯 Görsel Hizalama</button>
+  <div id="cal-drawer">
+    <div style="font-weight:900;color:#ffd23f;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center">
+      <span>🎯 Görsel Hizalama</span>
+      <button id="cal-close" type="button" style="background:none;border:0;color:#fff;font-size:14px;padding:0 4px">✕</button>
+    </div>
+    <select id="cal-sheet">
+      <option value="all">Tüm Seriler (Global)</option>
+      <option value="1">Seri 1 (seri1.webp)</option>
+      <option value="2">Seri 2 (seri2.webp)</option>
+      <option value="3">Seri 3 (seri3.webp)</option>
+      <option value="4">Seri 4 (seri4.webp)</option>
+      <option value="5">Seri 5 (seri5.webp)</option>
+      <option value="6">Seri 6 (seri6.webp)</option>
+      <option value="7">Seri 7 (seri7.webp)</option>
+    </select>
+    <label><span>Yatay (cxOffset)</span><span id="cal-cx-v">0.000</span></label>
+    <input type="range" id="cal-cx" min="-0.15" max="0.15" step="0.002" value="0">
+    <label><span>Dikey (cyOffset)</span><span id="cal-cy-v">0.000</span></label>
+    <input type="range" id="cal-cy" min="-0.15" max="0.15" step="0.002" value="0">
+    <label><span>Yakınlaştırma (zoom)</span><span id="cal-zm-v">1.15</span></label>
+    <input type="range" id="cal-zm" min="0.80" max="1.60" step="0.01" value="1.15">
+    <div class="cal-row">
+      <button id="cal-copy" type="button" style="background:#ffd23f;color:#111">📋 Kopyala (JSON)</button>
+      <button id="cal-reset" type="button" style="background:#3a5a4a;color:#fff">↺ Sıfırla</button>
+    </div>
+  </div>
+</div>
 <div id="info"></div>
 <div id="ov"></div>
 <div id="ad-ov"></div>
@@ -863,26 +946,57 @@ class SheetSpriteLoader {
   constructor() {
     this.images = {};
     this.loaded = {};
-    // Her levha için özel ızgara ve daire hizalama ayarları
+    // Her levha için hassas ızgara ve daire hizalama ayarları
     this.SHEET_LAYOUT = {
-      1: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
-      2: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
-      3: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
-      4: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
-      5: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
-      6: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
-      // seri7 (Legends & Champions): Her satırın üstünde ayrı kategori başlık şeridi olduğu için özel satır merkezleri
+      1: { topMargin: 0.095, bottomMargin: 0.020, leftMargin: 0.022, rightMargin: 0.022, colSpacing: 0, rowSpacing: 0, pad: 0.095, cxOffset: 0.0, cyOffset: -0.008, zoom: 1.16 },
+      2: { topMargin: 0.095, bottomMargin: 0.020, leftMargin: 0.022, rightMargin: 0.022, colSpacing: 0, rowSpacing: 0, pad: 0.095, cxOffset: 0.0, cyOffset: -0.008, zoom: 1.16 },
+      3: { topMargin: 0.095, bottomMargin: 0.020, leftMargin: 0.022, rightMargin: 0.022, colSpacing: 0, rowSpacing: 0, pad: 0.095, cxOffset: 0.0, cyOffset: -0.008, zoom: 1.16 },
+      4: { topMargin: 0.095, bottomMargin: 0.020, leftMargin: 0.022, rightMargin: 0.022, colSpacing: 0, rowSpacing: 0, pad: 0.095, cxOffset: 0.0, cyOffset: -0.008, zoom: 1.16 },
+      5: { topMargin: 0.095, bottomMargin: 0.020, leftMargin: 0.022, rightMargin: 0.022, colSpacing: 0, rowSpacing: 0, pad: 0.095, cxOffset: 0.0, cyOffset: -0.008, zoom: 1.16 },
+      6: { topMargin: 0.095, bottomMargin: 0.020, leftMargin: 0.022, rightMargin: 0.022, colSpacing: 0, rowSpacing: 0, pad: 0.095, cxOffset: 0.0, cyOffset: -0.008, zoom: 1.16 },
+      // seri7 (Legends & Champions): Her satırın üstünde ara başlık (LEGENDARY, HUMANOID, ANGEL, HUMANS) olduğu için açık rowCenters dizisi
       7: {
-        left: 0.02,
-        right: 0.02,
-        pad: 0.05,
-        cx: 0.5,
-        cy: 0.5,
-        zoom: 1.14,
-        rowStarts: [0.125, 0.355, 0.585, 0.815],
+        topMargin: 0.125,
+        bottomMargin: 0.020,
+        leftMargin: 0.022,
+        rightMargin: 0.022,
+        colSpacing: 0,
+        rowSpacing: 0,
+        pad: 0.060,
+        cxOffset: 0.0,
+        cyOffset: 0.0,
+        zoom: 1.18,
+        rowCenters: [0.207, 0.437, 0.667, 0.897],
         rowHeight: 0.165
       }
     };
+    this.DEFAULT_LAYOUT = JSON.parse(JSON.stringify(this.SHEET_LAYOUT));
+    this.globalOffset = { cxOffset: 0, cyOffset: 0, zoomMul: 1 };
+    this.loadCalibration();
+  }
+  loadCalibration() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("tasomon_sheet_cal") || "null");
+      if (saved && saved.SHEET_LAYOUT) {
+        Object.keys(saved.SHEET_LAYOUT).forEach(k => {
+          if (this.SHEET_LAYOUT[k]) Object.assign(this.SHEET_LAYOUT[k], saved.SHEET_LAYOUT[k]);
+        });
+      }
+      if (saved && saved.globalOffset) Object.assign(this.globalOffset, saved.globalOffset);
+    } catch (e) {}
+  }
+  saveCalibration() {
+    try {
+      localStorage.setItem("tasomon_sheet_cal", JSON.stringify({
+        SHEET_LAYOUT: this.SHEET_LAYOUT,
+        globalOffset: this.globalOffset
+      }));
+    } catch (e) {}
+  }
+  resetCalibration() {
+    this.SHEET_LAYOUT = JSON.parse(JSON.stringify(this.DEFAULT_LAYOUT));
+    this.globalOffset = { cxOffset: 0, cyOffset: 0, zoomMul: 1 };
+    try { localStorage.removeItem("tasomon_sheet_cal"); } catch (e) {}
   }
   preloadAll() {
     Object.entries(SHEET_FILES).forEach(([sheetNum, fileName]) => {
@@ -906,29 +1020,31 @@ class SheetSpriteLoader {
     const w = img.naturalWidth;
     const h = img.naturalHeight;
 
-    const usableW = w * (1 - cfg.left - cfg.right);
+    const usableW = w * (1 - cfg.leftMargin - cfg.rightMargin - (cfg.colSpacing || 0) * 3);
     const cellW = usableW / 4;
-    let sx, sy, cellH;
+    const sx = w * cfg.leftMargin + mon.col * (cellW + w * (cfg.colSpacing || 0));
 
-    if (cfg.rowStarts && cfg.rowHeight) {
-      cellH = h * cfg.rowHeight;
-      sy = h * cfg.rowStarts[mon.row];
-      sx = w * cfg.left + mon.col * cellW;
+    let cellH, cy;
+    if (Array.isArray(cfg.rowCenters) && cfg.rowCenters.length === 4) {
+      cellH = h * (cfg.rowHeight || 0.165);
+      cy = h * (cfg.rowCenters[mon.row] + (cfg.cyOffset || 0) + (this.globalOffset.cyOffset || 0));
     } else {
-      const topPx = h * cfg.top;
-      const botPx = h * cfg.bottom;
-      const gridH = h - topPx - botPx;
+      const topPx = h * cfg.topMargin;
+      const botPx = h * cfg.bottomMargin;
+      const gridH = h - topPx - botPx - h * (cfg.rowSpacing || 0) * 3;
       cellH = gridH / 4;
-      sx = w * cfg.left + mon.col * cellW;
-      sy = topPx + mon.row * cellH;
+      const sy = topPx + mon.row * (cellH + h * (cfg.rowSpacing || 0));
+      cy = sy + cellH * (0.5 + (cfg.cyOffset || 0) + (this.globalOffset.cyOffset || 0));
     }
 
-    const baseSize = Math.min(cellW, cellH) * (1 - cfg.pad * 2);
-    const cropSize = baseSize / (cfg.zoom || 1);
-    const cx = sx + cellW * (cfg.cx || 0.5);
-    const cy = sy + cellH * (cfg.cy || 0.5);
+    const cx = sx + cellW * (0.5 + (cfg.cxOffset || 0) + (this.globalOffset.cxOffset || 0));
+    const baseSize = Math.min(cellW, cellH) * (1 - (cfg.pad || 0) * 2);
+    const effectiveZoom = (cfg.zoom || 1) * (this.globalOffset.zoomMul || 1);
+    const cropSize = baseSize / Math.max(0.5, effectiveZoom);
 
     ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.beginPath();
     ctx.arc(x, y, r, 0, TAU);
     ctx.closePath();
@@ -948,8 +1064,8 @@ class SheetSpriteLoader {
 
     // İnce cam/plastik üst yansıma (specular gloss)
     const gloss = ctx.createLinearGradient(x - r, y - r, x + r * 0.4, y + r * 0.4);
-    gloss.addColorStop(0, "rgba(255,255,255,0.28)");
-    gloss.addColorStop(0.35, "rgba(255,255,255,0.06)");
+    gloss.addColorStop(0, "rgba(255,255,255,0.24)");
+    gloss.addColorStop(0.35, "rgba(255,255,255,0.05)");
     gloss.addColorStop(0.55, "rgba(255,255,255,0)");
     ctx.fillStyle = gloss;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
@@ -1733,8 +1849,9 @@ class Game extends GameState {
     this.lastLand = 0;
     this.style = 0;
     this.swing = null;
+    this.motionStreamTimer = 0;
     this.buildMenu();
-
+    this.initCalibrationUI();
     this.phys.onLand = p => {
       const n = performance.now();
       if (n - this.lastLand > 45) { this.audio.land(); this.lastLand = n; }
@@ -1857,6 +1974,8 @@ class Game extends GameState {
           this.onDealSync(m);
         } else if (m.type === "remote_fire" && m.room === this.roomCode) {
           this.onRemoteFire(m);
+        } else if (m.type === "turn_motion" && m.room === this.roomCode) {
+          this.onTurnMotion(m);
         } else if (m.type === "turn_result" && m.room === this.roomCode) {
           this.onTurnResult(m);
         }
@@ -1987,9 +2106,10 @@ class Game extends GameState {
   }
 
   fit() {
-    const m = $("#sty"); if (!m || !this.pogs.length) return;
+    const m = $("#sty");
+    if (!m || !this.pogs.length) return;
     const v = this.effs(), best = v.indexOf(Math.max(...v));
-    m.classList.toggle("off", !!this.cur && this.cur.ai);
+    m.classList.toggle("off", !!this.cur && (this.cur.ai || (this.roomCode && !this.isMyOnlineTurn())));
     m.querySelectorAll("button").forEach((b, i) => {
       b.classList.toggle("sel", i === this.style);
       b.classList.toggle("best", i === best);
@@ -2004,13 +2124,14 @@ class Game extends GameState {
 
   hud() {
     $("#hud").innerHTML = this.players.map((p, i) =>
-      `<div class="chip ${i === this.turn && this.phase !== "over" ? "on" : ""}" id="pc${i}" style="--c:${p.color}"><b>${p.name}${p.ai ? " 🤖" : ""}</b><span>★ ${p.score}</span></div>`
+      `<div class="chip ${i === this.turn && this.phase !== "over" ? "on" : ""}" id="pc${i}" style="--c:${p.color}"><b>${sanitize(p.name)}${p.ai ? " 🤖" : ""}</b><span>★ ${p.score}</span></div>`
     ).join("");
     this.renderOnlineBar();
   }
 
   chipPos(i) {
-    const el = $("#pc" + i); if (!el) return { x: this.r.CX, y: 20 };
+    const el = $("#pc" + i);
+    if (!el) return { x: this.r.CX, y: 20 };
     const a = el.getBoundingClientRect(), b = $("#cv").getBoundingClientRect();
     return { x: a.left + a.width / 2 - b.left, y: a.top + a.height / 2 - b.top };
   }
@@ -2018,15 +2139,20 @@ class Game extends GameState {
   clearTimers() {
     if (this.aiTimer) { clearTimeout(this.aiTimer); this.aiTimer = null; }
     if (this.waitResultTimer) { clearTimeout(this.waitResultTimer); this.waitResultTimer = null; }
+    if (this.tossCdTimer) { clearInterval(this.tossCdTimer); this.tossCdTimer = null; }
+    if (this.lobbyTimer) { clearInterval(this.lobbyTimer); this.lobbyTimer = null; }
   }
 
   menu() {
     this.clearTimers();
-    this.inLobby = false; this.myReady = false; this.matchmaking.active = false; this.phase = "setup";
-    const o = $("#ov"); o.style.display = "flex";
-    Inv.load(); Wallet.load();
-    spriteLoader.preloadAll();
-
+    this.inLobby = false;
+    this.myReady = false;
+    this.matchmaking.active = false;
+    this.phase = "setup";
+    const o = $("#ov");
+    o.style.display = "flex";
+    Inv.load();
+    Wallet.load();
     try { this.names = JSON.parse(localStorage.getItem("tasomon_names") || "[]"); } catch (e) { this.names = []; }
     if (!Array.isArray(this.names)) this.names = [];
     this.names = this.names.map(sanitize);
@@ -2045,7 +2171,9 @@ class Game extends GameState {
         if (!v) { $("#reqErr").textContent = "Lütfen devam etmek için bir isim gir!"; $("#reqName").focus(); return; }
         this.names[0] = v;
         try { localStorage.setItem("tasomon_names", JSON.stringify(this.names)); } catch (e) {}
-        this.audio.init(); this.renderOnlineBar(); this.broadcastState();
+        this.audio.init();
+        this.renderOnlineBar();
+        this.broadcastState();
         if (this.pendingRoomCode) {
           const code = this.pendingRoomCode;
           this.pendingRoomCode = null;
@@ -2059,19 +2187,18 @@ class Game extends GameState {
       return;
     }
 
-    const sheetCount = spriteLoader.loadedSheetsCount();
     o.innerHTML = `<div class="box">
       ${logoSVG()}<div class="slogan">Tasolarını kap gel!</div>
       <div><span class="wallet-pill">💰 Bakiye: ${Wallet.bal} TL</span></div>
-      <p>Oyuncu adın (tüm modlarda aynı kalır)</p>
+      <p>Oyuncu adın (zorunlu)</p>
       <input id="nmi" class="nmi" maxlength="12" placeholder="Oyuncu adı" value="${this.names[0] || ""}">
       <button class="go" id="b1">▶ Oyuna Başla</button>
       <button class="go shop" id="b_shop">🛒 Bakkal (Cips 50 TL)</button>
       <button class="go ad" id="b_ad">🎬 Reklam İzle (+50 TL Harçlık)</button>
       <button class="go alt" id="b_online">🌐 Online / Özel Oda</button>
-      <button class="go alt" id="b2">🎴 Tasolarım (${Inv.total()})</button>
-      <button class="go alt" id="b3">📖 Katalog (112)</button>
-      <div style="margin-top:10px;font-size:11px;opacity:.75">RESİM/ Levhaları: ${sheetCount}/7 yüklü (seri1.webp – seri7.webp)</div>
+      <button class="go alt" id="b2">🎴 Tasolarım</button>
+      <button class="go alt" id="b3">📖 Katalog (${CHARS.length})</button>
+      <div style="margin-top:10px;font-size:11px;opacity:.75">Görsel levha yüklü: ${spriteLoader.loadedSheetsCount()}/7</div>
     </div>`;
 
     const sv = () => {
@@ -2079,10 +2206,10 @@ class Game extends GameState {
       if (!v) { $("#nmi").focus(); return false; }
       this.names[0] = v;
       try { localStorage.setItem("tasomon_names", JSON.stringify(this.names)); } catch (e) {}
-      this.renderOnlineBar(); this.broadcastState();
+      this.renderOnlineBar();
+      this.broadcastState();
       return true;
     };
-
     $("#nmi").onchange = sv;
     $("#b1").onclick = () => { if (!sv()) return; this.audio.init(); this.roomCode = null; this.setup(); };
     $("#b_shop").onclick = () => { if (!sv()) return; this.audio.init(); this.standaloneShop(); };
@@ -2093,11 +2220,12 @@ class Game extends GameState {
   }
 
   standaloneShop() {
-    const o = $("#ov"); o.style.display = "flex";
+    const o = $("#ov");
+    o.style.display = "flex";
     o.innerHTML = `<div class="box wide">
       <h3>🛒 Bakkal Amca</h3>
       <div><span class="wallet-pill" id="w-bal">💰 Bakiye: ${Wallet.bal} TL</span></div>
-      <p id="bk">Her paket <b>50 TL</b>. Reklam izleyip harçlık biriktirebilirsin!</p>
+      <p id="bk">Her cips paketi <b>50 TL</b>. İstediğin kadar reklam izleyip harçlık biriktirebilirsin!</p>
       <button class="go ad" id="btnAdShop" style="margin:6px 0">🎬 Reklam İzle (+50 TL Harçlık)</button>
       <div id="rv"></div>
       ${bakkalSVG()}
@@ -2109,7 +2237,7 @@ class Game extends GameState {
       AdManager.showRewarded(this, () => {
         this.audio.win();
         const w = $("#w-bal"); if (w) w.textContent = `💰 Bakiye: ${Wallet.bal} TL`;
-        const bk = $("#bk"); if (bk) bk.textContent = "✅ +50 TL eklendi! İstediğin paketi açabilirsin.";
+        const bk = $("#bk"); if (bk) bk.textContent = "✅ +50 TL eklendi! İstediğin cips paketini açabilirsin.";
       });
     };
     o.querySelector("svg").onclick = e => {
@@ -2129,10 +2257,74 @@ class Game extends GameState {
         const ar = Math.random() < .25 ? ch : pickByType(ty);
         const it = { art: ar, rar: CHARS[ar].r };
         Inv.add(ar + 1);
-        $("#rv").innerHTML = `<canvas width="128" height="128"></canvas><div><b>${CHARS[it.art].no} ${CHARS[it.art].n}</b> (${RAR[it.rar].n}) Tasolarım listene eklendi!</div>`;
+        $("#rv").innerHTML = `<canvas width="128" height="128"></canvas><div><b>${CHARS[it.art].no} ${CHARS[it.art].n}</b> (${RAR[it.rar].n}) Tasolarım koleksiyonuna eklendi!</div>`;
         drawPog($("#rv canvas").getContext("2d"), 64, 64, 58, { ...it, owner: 0, face: "art", sy: 1, t: 1 });
         this.audio.win();
       }, 450);
+    };
+  }
+
+  initCalibrationUI() {
+    const btn = $("#cal-btn"), drawer = $("#cal-drawer"), close = $("#cal-close");
+    const sel = $("#cal-sheet"), cxIn = $("#cal-cx"), cyIn = $("#cal-cy"), zmIn = $("#cal-zm");
+    const cxV = $("#cal-cx-v"), cyV = $("#cal-cy-v"), zmV = $("#cal-zm-v");
+    const copyBtn = $("#cal-copy"), resetBtn = $("#cal-reset");
+    if (!btn || !drawer) return;
+
+    const syncSliders = () => {
+      const k = sel.value;
+      if (k === "all") {
+        cxIn.value = spriteLoader.globalOffset.cxOffset;
+        cyIn.value = spriteLoader.globalOffset.cyOffset;
+        zmIn.value = spriteLoader.globalOffset.zoomMul;
+      } else {
+        const cfg = spriteLoader.SHEET_LAYOUT[k];
+        cxIn.value = cfg.cxOffset || 0;
+        cyIn.value = cfg.cyOffset || 0;
+        zmIn.value = cfg.zoom || 1.15;
+      }
+      cxV.textContent = Number(cxIn.value).toFixed(3);
+      cyV.textContent = Number(cyIn.value).toFixed(3);
+      zmV.textContent = Number(zmIn.value).toFixed(2);
+    };
+
+    const applySliders = () => {
+      const k = sel.value;
+      const cx = parseFloat(cxIn.value);
+      const cy = parseFloat(cyIn.value);
+      const zm = parseFloat(zmIn.value);
+      cxV.textContent = cx.toFixed(3);
+      cyV.textContent = cy.toFixed(3);
+      zmV.textContent = zm.toFixed(2);
+      if (k === "all") {
+        spriteLoader.globalOffset.cxOffset = cx;
+        spriteLoader.globalOffset.cyOffset = cy;
+        spriteLoader.globalOffset.zoomMul = zm;
+      } else {
+        const cfg = spriteLoader.SHEET_LAYOUT[k];
+        cfg.cxOffset = cx;
+        cfg.cyOffset = cy;
+        cfg.zoom = zm;
+      }
+      spriteLoader.saveCalibration();
+    };
+
+    btn.onclick = () => { drawer.classList.toggle("open"); syncSliders(); };
+    close.onclick = () => drawer.classList.remove("open");
+    sel.onchange = syncSliders;
+    cxIn.oninput = applySliders;
+    cyIn.oninput = applySliders;
+    zmIn.oninput = applySliders;
+    copyBtn.onclick = () => {
+      const json = JSON.stringify({
+        SHEET_LAYOUT: spriteLoader.SHEET_LAYOUT,
+        globalOffset: spriteLoader.globalOffset
+      }, null, 2);
+      copyTextSafe(json, copyBtn);
+    };
+    resetBtn.onclick = () => {
+      spriteLoader.resetCalibration();
+      syncSliders();
     };
   }
 
@@ -2813,6 +3005,41 @@ class Game extends GameState {
     this.audio.init();
   }
 
+  broadcastTurnMotion() {
+    if (!this.roomCode || !this.isMyOnlineTurn()) return;
+    const frames = this.pogs.map(p => ({
+      uid: p.uid,
+      nx: +(p.x / this.r.W).toFixed(4),
+      ny: +(p.y / this.r.H).toFixed(4),
+      z: Math.round(p.z || 0),
+      ang: +(p.ang || 0).toFixed(3),
+      up: !!p.up,
+      up0: !!p.up0,
+      air: !!p.air
+    }));
+    MqttRelay.publishRoom(this.roomCode, {
+      type: "turn_motion", from: this.peerId, room: this.roomCode, frames
+    });
+  }
+
+  onTurnMotion(m) {
+    if (!this.roomCode || this.isMyOnlineTurn() || !Array.isArray(m.frames)) return;
+    if (this.phase !== "sim" && this.phase !== "wait_result") return;
+    const fMap = new Map(m.frames.map(f => [f.uid, f]));
+    for (const p of this.pogs) {
+      const f = fMap.get(p.uid);
+      if (f) {
+        p.x = f.nx * this.r.W;
+        p.y = f.ny * this.r.H;
+        p.z = f.z || 0;
+        p.ang = f.ang || 0;
+        p.up = !!f.up;
+        p.up0 = !!f.up0;
+        p.air = !!f.air;
+      }
+    }
+  }
+
   broadcastTurnResult() {
     if (!this.roomCode || !this.isMyOnlineTurn()) return;
     const wonUids = this.pogs.filter(p => p.up).map(p => p.uid);
@@ -3108,8 +3335,18 @@ class Game extends GameState {
       if (this.swing.t >= this.swing.dur) this.land2();
     } else if (this.phase === "sim") {
       this.simT += dt;
-      const busy = this.phys.step(this.pogs, Math.min(dt, .033), this.r.W, this.r.H, this.r.R);
-      if (!busy && this.simT > .25) this.collect();
+      if (this.roomCode && !this.isMyOnlineTurn()) {
+        // Alıcı istemci: hareketi otoritatif atıcının turn_motion & turn_result paketlerinden birebir oynatır
+        if (this.simT > 3.5 && !this.waitResultTimer) this.collect();
+      } else {
+        const busy = this.phys.step(this.pogs, Math.min(dt, .033), this.r.W, this.r.H, this.r.R);
+        this.motionStreamTimer += dt;
+        if (this.roomCode && this.isMyOnlineTurn() && this.motionStreamTimer >= 0.06) {
+          this.motionStreamTimer = 0;
+          this.broadcastTurnMotion();
+        }
+        if (!busy && this.simT > .25) this.collect();
+      }
     } else if (this.phase === "collect") {
       const pl = this.cur;
       const myIdx = this.roomCode ? this.myPlayerIdx : 0;
