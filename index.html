@@ -66,6 +66,22 @@ button:active:not(:disabled){transform:scale(.97)}
 .lobby-status{font-size:12px;padding:6px 10px;border-radius:8px;background:rgba(255,210,63,.12);border:1px solid rgba(255,210,63,.35);margin-top:10px}
 .wa-row{display:flex;gap:8px;margin-top:8px}
 .wa-row button{margin-top:0;flex:1}
+
+/* Animasyonlu Taso Atışı (Başlangıç Yazı-Tura) */
+.toss-arena{display:flex;justify-content:space-around;align-items:center;gap:12px;margin:14px 0;padding:10px;background:rgba(0,0,0,.28);border-radius:14px;border:1px solid rgba(255,255,255,.12)}
+.toss-slot{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px}
+.toss-coin-wrap{width:96px;height:96px;perspective:600px;position:relative}
+.toss-coin{width:100%;height:100%;position:relative;transform-style:preserve-3d;transition:transform .2s}
+.toss-coin.spinning{animation:flipTaso 1.15s cubic-bezier(.22,.61,.36,1) forwards}
+.toss-face{position:absolute;inset:0;border-radius:50%;backface-visibility:hidden;display:flex;align-items:center;justify-content:center;overflow:hidden;border:3px solid #ffd23f;box-shadow:0 6px 16px rgba(0,0,0,.45)}
+.toss-front{background:radial-gradient(circle at 30% 30%,#fff6b3,#f59e0b);color:#111}
+.toss-back{background:radial-gradient(circle at 30% 30%,#3b82f6,#0f172a);transform:rotateY(180deg);color:#fff}
+@keyframes flipTaso{
+ 0%{transform:translateY(0) rotateY(0deg) scale(1)}
+ 30%{transform:translateY(-38px) rotateY(540deg) scale(1.18)}
+ 65%{transform:translateY(-18px) rotateY(900deg) scale(1.08)}
+ 100%{transform:translateY(0) rotateY(var(--end-rot,0deg)) scale(1)}
+}
 </style>
 </head>
 <body>
@@ -739,7 +755,6 @@ class Game extends GameState{
   SpriteSheetLoader.autoload();
   SheetDB.all().then(a=>a.forEach(x=>SpriteSheetLoader.load(x.url,x.start,x.grid||4)));
 
-  // URL'den ?oda=XXXX parametresi geldiyse direkt o odaya bağlan
   const urlCode = new URLSearchParams(window.location.search).get("oda");
   if (urlCode && /^\d{4}$/.test(urlCode)) {
    this.enterLobby(urlCode);
@@ -751,7 +766,6 @@ class Game extends GameState{
 
  /* ---------- Online Oda & Bekleme Lobisi Senkronizasyonu ---------- */
  async initOnlineSync(){
-  // 1) Aynı cihaz/sekme için BroadcastChannel
   try{
    this.bc=new BroadcastChannel("tasomon_online_v1");
    this.bc.onmessage=e=>{
@@ -767,7 +781,6 @@ class Game extends GameState{
    };
   }catch(e){}
 
-  // 2) GitHub Pages & Farklı Cihazlar için MQTT WebSocket Canlı Bağlantı
   MqttRelay.init(
    this.peerId,
    m => {
@@ -797,10 +810,12 @@ class Game extends GameState{
      this.startRoomMatch(m.players);
     } else if (m.type === "coin_toss" && m.room === this.roomCode) {
      this.onRemoteCoinToss(m);
+    } else if (m.type === "deal_sync" && m.room === this.roomCode) {
+     this.onDealSync(m);
     } else if (m.type === "remote_fire" && m.room === this.roomCode) {
      this.onRemoteFire(m);
-    } else if (m.type === "remote_pick" && m.room === this.roomCode) {
-     this.onRemotePick(m);
+    } else if (m.type === "turn_result" && m.room === this.roomCode) {
+     this.onTurnResult(m);
     }
    }
   ).then(ok => {
@@ -811,7 +826,6 @@ class Game extends GameState{
    }
   });
 
-  // 3) Varsa Firebase (önizleme ortamı için yedek)
   const ok = await CloudSync.init();
   if (ok) {
    CloudSync.watchOnline(list => {
@@ -830,7 +844,6 @@ class Game extends GameState{
    }
   }
 
-  // Periyodik canlılık sinyali
   setInterval(()=>{
    this.broadcastState();
    const now=Date.now();
@@ -876,14 +889,11 @@ class Game extends GameState{
 
  getRoomPlayers(){
   const map = new Map();
-  // Kendimiz
   map.set(this.peerId, {id:this.peerId,name:this.names[0]||"Oyuncu 1",ready:this.myReady,me:true});
-  // Bulut odasındaki üyeler
   for(const m of this.roomMembers){
    if(m.id===this.peerId)continue;
    map.set(m.id,{id:m.id,name:m.name||"Oyuncu",ready:!!m.ready,me:false});
   }
-  // Yerel sekmelerdeki üyeler
   for(const[id,v]of this.onlinePeers.entries()){
    if(id===this.peerId||v.room!==this.roomCode)continue;
    if(!map.has(id))map.set(id,{id,name:v.name||"Oyuncu",ready:!!v.ready,me:false});
@@ -909,7 +919,7 @@ class Game extends GameState{
   m.querySelectorAll("button").forEach((b,i)=>{b.classList.toggle("sel",i===this.style);b.classList.toggle("best",i===best);b.querySelector("i").textContent=v[i]>=.9?"●●●":v[i]>=.6?"●●○":"●○○"})}
  info(t){const rc=this.roomCode?` [Oda #${this.roomCode}]`:"";$("#info").textContent=t+rc+(this.pogs.length?"  ·  Ortada: "+this.pogs.length+" taso":"")}
  hud(){$("#hud").innerHTML=this.players.map((p,i)=>`<div class="chip ${i===this.turn&&this.phase!=="over"?"on":""}" id="pc${i}" style="--c:${p.color}"><b>${p.name}${p.ai?" 🤖":""}</b><span>★ ${p.score}</span></div>`).join("");this.renderOnlineBar()}
- chipPos(i){const a=$("#pc"+i).getBoundingClientRect(),b=$("#cv").getBoundingClientRect();return{x:a.left+a.width/2-b.left,y:a.top+a.height/2-b.top}}
+ chipPos(i){const el=$("#pc"+i);if(!el)return{x:this.r.CX,y:20};const a=el.getBoundingClientRect(),b=$("#cv").getBoundingClientRect();return{x:a.left+a.width/2-b.left,y:a.top+a.height/2-b.top}}
  clearTimers(){if(this.aiTimer){clearTimeout(this.aiTimer);this.aiTimer=null}}
 
  menu(){
@@ -1145,7 +1155,7 @@ class Game extends GameState{
     else{p.coll=newColl(6);}
    });
    this.myPlayerIdx=this.getMyPlayerIdx();
-   this.coinTossState={myFlip:null,otherFlip:null,resolving:false};
+   this.coinTossState={myFlip:null,otherFlip:null,resolving:false,animMe:false,animOther:false};
    this.startCoinToss();
   }else{
    this.shop(0);
@@ -1163,25 +1173,56 @@ class Game extends GameState{
   return this.turn===this.myPlayerIdx;
  }
 
+ /* ---------- Animasyonlu Başlangıç Taso Atışı ---------- */
+ renderCoinFaces(idPrefix, artIdx, rarIdx, ownerIdx){
+  const fc=$("#"+idPrefix+"_f"), bc=$("#"+idPrefix+"_b");
+  if(fc)drawPog(fc.getContext("2d"),46,46,44,{art:artIdx,rar:rarIdx,owner:ownerIdx,face:"art",sy:1,t:1});
+  if(bc)drawPog(bc.getContext("2d"),46,46,44,{art:artIdx,rar:rarIdx,owner:ownerIdx,face:"back",sy:1,t:1});
+ }
+
  startCoinToss(){
   this.phase="toss";
   const o=$("#ov");o.style.display="flex";
-  const myFlip=this.coinTossState.myFlip;
-  const otherFlip=this.coinTossState.otherFlip;
-  const fTxt=v=>v===null?"⏳ Atış bekleniyor…":(v===1?"✅ AÇIK (Pokemon)":"❌ KAPALI (Arka)");
+  const s=this.coinTossState;
+  const fTxt=v=>v===null?"Bekleniyor…":(v===1?"✅ AÇIK (Pokemon)":"❌ KAPALI (Arka)");
+  const myEndRot=s.myFlip===0?"1260deg":"1080deg";
+  const otEndRot=s.otherFlip===0?"1260deg":"1080deg";
   o.innerHTML=`<div class="box">
    <div class="room-badge">ODA #${this.roomCode}</div>
    <h2>🪙 Başlangıç Atışı</h2>
    <p>İki taraf da taso atar. <b>Açık (Pokemon)</b> gelen başlar! İkisi aynı gelirse tekrar atılır.</p>
-   <div class="rk" style="border-left:5px solid #ffd23f"><span>Sen</span><b>${fTxt(myFlip)}</b></div>
-   <div class="rk" style="border-left:5px solid #3da5ff"><span>Rakip</span><b>${fTxt(otherFlip)}</b></div>
-   <div id="toss-msg" class="lobby-status" style="margin-bottom:10px">${myFlip===null?"Hazır olduğunda tasoyu fırlat!":"Rakibin atışı bekleniyor…"}</div>
-   <button class="go" id="btnToss" ${myFlip!==null?"disabled":""}>🎯 Tasoyu At!</button>
+   <div class="toss-arena">
+    <div class="toss-slot">
+     <small><b>Sen</b></small>
+     <div class="toss-coin-wrap">
+      <div class="toss-coin ${s.animMe?"spinning":""}" style="--end-rot:${myEndRot}">
+       <div class="toss-face toss-front"><canvas id="tc_me_f" width="92" height="92"></canvas></div>
+       <div class="toss-face toss-back"><canvas id="tc_me_b" width="92" height="92"></canvas></div>
+      </div>
+     </div>
+     <b style="font-size:12px">${fTxt(s.myFlip)}</b>
+    </div>
+    <div class="toss-slot">
+     <small><b>Rakip</b></small>
+     <div class="toss-coin-wrap">
+      <div class="toss-coin ${s.animOther?"spinning":""}" style="--end-rot:${otEndRot}">
+       <div class="toss-face toss-front"><canvas id="tc_ot_f" width="92" height="92"></canvas></div>
+       <div class="toss-face toss-back"><canvas id="tc_ot_b" width="92" height="92"></canvas></div>
+      </div>
+     </div>
+     <b style="font-size:12px">${fTxt(s.otherFlip)}</b>
+    </div>
+   </div>
+   <div id="toss-msg" class="lobby-status" style="margin-bottom:10px">${s.myFlip===null?"Hazır olduğunda tasoyu fırlat!":"Rakibin atışı bekleniyor…"}</div>
+   <button class="go" id="btnToss" ${s.myFlip!==null?"disabled":""}>🎯 Tasoyu At!</button>
   </div>`;
+  this.renderCoinFaces("tc_me",0,2,this.myPlayerIdx);
+  this.renderCoinFaces("tc_ot",24,2,1-this.myPlayerIdx);
   $("#btnToss").onclick=()=>{
    this.audio.init();this.audio.land();
-   const res=Math.random()<0.5?1:0; // 1 = Açık (Pokemon), 0 = Kapalı
+   const res=Math.random()<0.5?1:0;
    this.coinTossState.myFlip=res;
+   this.coinTossState.animMe=true;
    MqttRelay.publishRoom(this.roomCode,{type:"coin_toss",from:this.peerId,room:this.roomCode,val:res});
    this.startCoinToss();
    this.checkCoinToss();
@@ -1191,6 +1232,8 @@ class Game extends GameState{
  onRemoteCoinToss(m){
   if(this.phase!=="toss")return;
   this.coinTossState.otherFlip=m.val;
+  this.coinTossState.animOther=true;
+  this.audio.land();
   this.startCoinToss();
   this.checkCoinToss();
  }
@@ -1200,23 +1243,26 @@ class Game extends GameState{
   if(s.myFlip===null||s.otherFlip===null||s.resolving)return;
   s.resolving=true;
   const msg=$("#toss-msg");
-  if(s.myFlip===s.otherFlip){
-   if(msg)msg.textContent="🔄 İkisi de "+(s.myFlip===1?"AÇIK":"KAPALI")+" geldi! Tekrar atılıyor…";
-   setTimeout(()=>{
-    this.coinTossState={myFlip:null,otherFlip:null,resolving:false};
-    this.startCoinToss();
-   },1400);
-  }else{
-   const starterIdx=s.myFlip===1?this.myPlayerIdx:(1-this.myPlayerIdx);
-   this.turn=starterIdx;
-   if(msg)msg.textContent=(starterIdx===this.myPlayerIdx?"🎉 SEN BAŞLIYORSUN!":"⏳ Rakip başlıyor!")+" Oyun açılıyor…";
-   setTimeout(()=>{
-    this.dealOnline();
-   },1200);
-  }
+  setTimeout(()=>{
+   if(s.myFlip===s.otherFlip){
+    if(msg)msg.textContent="🔄 İkisi de "+(s.myFlip===1?"AÇIK":"KAPALI")+" geldi! Tekrar atılıyor…";
+    setTimeout(()=>{
+     this.coinTossState={myFlip:null,otherFlip:null,resolving:false,animMe:false,animOther:false};
+     this.startCoinToss();
+    },1300);
+   }else{
+    const starterIdx=s.myFlip===1?this.myPlayerIdx:(1-this.myPlayerIdx);
+    this.turn=starterIdx;
+    if(msg)msg.textContent=(starterIdx===this.myPlayerIdx?"🎉 SEN BAŞLIYORSUN!":"⏳ Rakip başlıyor!")+" Oyun açılıyor…";
+    setTimeout(()=>{
+     if(this.myPlayerIdx===0)this.dealOnlineHost(starterIdx);
+    },1100);
+   }
+  },1200);
  }
 
- dealOnline(){
+ /* ---------- Online Tam Senkron Dağıtım ve Sıra Sonucu ---------- */
+ dealOnlineHost(starterIdx){
   const stake=this.cfg.stake||2;
   const list=[];
   this.players.forEach((p,i)=>{
@@ -1224,6 +1270,28 @@ class Game extends GameState{
    p.picks.forEach(k=>list.push({owner:i,...p.coll[k]}));
   });
   this.pogs=this.phys.spawn(list,this.r.CX,this.r.CY,this.r.R);
+  const pogsData=this.pogs.map(p=>({
+   id:Math.random().toString(36).slice(2,8),
+   owner:p.owner,art:p.art,rar:p.rar,layer:p.layer,
+   nx:p.x/this.r.W,ny:p.y/this.r.H,up:p.up
+  }));
+  this.pogs.forEach((p,i)=>p.uid=pogsData[i].id);
+  this.turn=starterIdx;
+  MqttRelay.publishRoom(this.roomCode,{
+   type:"deal_sync",from:this.peerId,room:this.roomCode,
+   starterIdx,pogs:pogsData
+  });
+  $("#ov").style.display="none";
+  this.startTurn();
+ }
+
+ onDealSync(m){
+  this.turn=m.starterIdx;
+  this.pogs=m.pogs.map(d=>({
+   uid:d.id,owner:d.owner,art:d.art,rar:d.rar,layer:d.layer,
+   x:d.nx*this.r.W,y:d.ny*this.r.H,z:0,vx:0,vy:0,vz:0,ang:0,w:0,
+   up:!!d.up,up0:!!d.up,air:false,m:CHARS[d.art].m,r:this.r.R,col:null
+  }));
   $("#ov").style.display="none";
   this.startTurn();
  }
@@ -1231,13 +1299,34 @@ class Game extends GameState{
  onRemoteFire(m){
   if(this.phase!=="aim"||this.isMyOnlineTurn())return;
   this.style=m.style;
+  this.waitingRemoteResult=true;
   this.swing={x:m.x*this.r.W,y:m.y*this.r.H,pw:m.pw,style:m.style,t:0,dur:.17};
   this.phase="swing";
   this.audio.init();
  }
 
- onRemotePick(m){
-  // Gelecekte özel taso seçimi senkronizasyonu için hazır
+ broadcastTurnResult(){
+  if(!this.roomCode||!this.isMyOnlineTurn())return;
+  const wonUids=this.pogs.filter(p=>p.up).map(p=>p.uid);
+  const state=this.pogs.map(p=>({uid:p.uid,nx:p.x/this.r.W,ny:p.y/this.r.H,up:!!p.up}));
+  MqttRelay.publishRoom(this.roomCode,{
+   type:"turn_result",from:this.peerId,room:this.roomCode,
+   wonUids,state
+  });
+ }
+
+ onTurnResult(m){
+  if(!this.roomCode)return;
+  // Fizik sonucunu atışı yapan oyuncunun otorite verisiyle birebir eşitle
+  const stateMap=new Map((m.state||[]).map(s=>[s.uid,s]));
+  for(const p of this.pogs){
+   const s=stateMap.get(p.uid);
+   if(s){
+    p.x=s.nx*this.r.W;p.y=s.ny*this.r.H;p.z=0;p.vx=0;p.vy=0;p.vz=0;p.air=false;p.up=!!s.up;
+   }
+  }
+  this.waitingRemoteResult=false;
+  this.applyCollect(m.wonUids||[]);
  }
 
  shop(i){
@@ -1287,7 +1376,7 @@ class Game extends GameState{
   this.pogs=this.phys.spawn(list,this.r.CX,this.r.CY,this.r.R);$("#ov").style.display="none";this.turn=0;this.startTurn();
  }
  startTurn(){
-  this.clearTimers();this.phase="aim";this.aim=null;this.tl=7;this.hud();const cur=this.cur;
+  this.clearTimers();this.phase="aim";this.aim=null;this.tl=7;this.waitingRemoteResult=false;this.hud();const cur=this.cur;
   if(cur.ai){const v=this.effs();this.style=Math.random()<.85?v.indexOf(Math.max(...v)):Math.random()*3|0}
   this.fit();
   if(this.roomCode&&!this.isMyOnlineTurn()){
@@ -1323,9 +1412,24 @@ class Game extends GameState{
   r.banner={txt:pw>90?"ÇATTT!!":["ÇAT!","ŞAK!","TIK!"][st],t:.8,m:.8};
  }
  collect(){
-  const win=this.pogs.filter(p=>p.up);this.phase="collect";
+  if(this.roomCode){
+   if(this.isMyOnlineTurn()){
+    this.broadcastTurnResult();
+    this.applyCollect(this.pogs.filter(p=>p.up).map(p=>p.uid));
+   }else{
+    // Rakibin otorite sonucunu bekle (desync önleme)
+    this.phase="wait_result";
+   }
+   return;
+  }
+  this.applyCollect(null);
+ }
+ applyCollect(wonUids){
+  const win=wonUids?this.pogs.filter(p=>wonUids.includes(p.uid)):this.pogs.filter(p=>p.up);
+  this.phase="collect";
   if(!win.length){this.r.banner={txt:"Dönmedi!",t:1,m:1};return this.regroup()}
-  const tp=this.chipPos(this.turn);win.forEach((p,i)=>{p.col={k:-i*.12,sx:p.x,sy:p.y,tx:tp.x,ty:tp.y}});
+  const tp=this.chipPos(this.turn);
+  win.forEach((p,i)=>{p.up=true;p.col={k:-i*.12,sx:p.x,sy:p.y,tx:tp.x,ty:tp.y}});
   this.audio.win();this.r.banner={txt:"+"+win.length+" TASO!",t:1,m:1};
  }
  regroup(){
