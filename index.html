@@ -498,6 +498,78 @@ button:active:not(:disabled){transform:scale(.97)}
 
 <script type="module">
 "use strict";
+
+/* ---------- GameDistribution HTML5 SDK Entegrasyonu ---------- */
+const GD_GAME_ID = "YOUR_GAME_ID"; // GameDistribution panelindeki Game ID ile değiştirin
+let gdActiveGame = null;
+let gdRewardCallback = null;
+let gdRewardEarned = false;
+let gdWasAudioRunning = false;
+
+function setGdPauseState(paused, gameInstance) {
+  const g = gameInstance || gdActiveGame;
+  if (!g) return;
+  g.gdPaused = !!paused;
+  if (paused) {
+    gdWasAudioRunning = !!(g.audio && g.audio.c && g.audio.c.state === "running");
+    if (g.audio) g.audio.suspend();
+  } else if (gdWasAudioRunning && !g.adPaused) {
+    if (g.audio) g.audio.resume();
+  }
+}
+
+window.GD_OPTIONS = {
+  gameId: GD_GAME_ID,
+  onEvent: function(event) {
+    switch (event && event.name) {
+      case "SDK_GAME_START":
+        if (gdRewardCallback) {
+          const cb = gdRewardCallback;
+          const earned = gdRewardEarned;
+          gdRewardCallback = null;
+          gdRewardEarned = false;
+          setGdPauseState(false);
+          cb(earned);
+        } else {
+          setGdPauseState(false);
+        }
+        break;
+      case "SDK_GAME_PAUSE":
+        setGdPauseState(true);
+        break;
+      case "SDK_GAME_RESUME":
+        if (!gdRewardCallback) {
+          setGdPauseState(false);
+        }
+        break;
+      case "SDK_REWARDED_WATCH_COMPLETE":
+        gdRewardEarned = true;
+        break;
+      case "SDK_ERROR":
+        if (gdRewardCallback) {
+          const cb = gdRewardCallback;
+          gdRewardCallback = null;
+          gdRewardEarned = false;
+          setGdPauseState(false);
+          cb(false);
+        } else {
+          setGdPauseState(false);
+        }
+        break;
+    }
+  }
+};
+
+(function loadGdSdk() {
+  if (document.getElementById("gamedistribution-jssdk")) return;
+  const js = document.createElement("script");
+  js.id = "gamedistribution-jssdk";
+  js.async = true;
+  js.src = "https://html5.api.gamedistribution.com/main.min.js";
+  js.onerror = () => {};
+  document.head.appendChild(js);
+})();
+
 /* Firebase yüklenemezse (internet yok / engelli) oyun yine de açılır; yalnızca bulut senkronu kapanır */
 let initializeApp, getAuth, signInAnonymously, signInWithCustomToken,
     getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection;
@@ -549,6 +621,16 @@ const Wallet = {
 
 const AdManager = {
   busy: false,
+  interstitial(game) {
+    try {
+      if (window.gdsdk && typeof window.gdsdk.showAd === "function") {
+        setGdPauseState(true, game);
+        window.gdsdk.showAd().catch(() => setGdPauseState(false, game));
+      }
+    } catch (e) {
+      setGdPauseState(false, game);
+    }
+  },
   async showRewarded(game, onReward) {
     if (this.busy) return;
     this.busy = true;
@@ -558,6 +640,7 @@ const AdManager = {
 
     const finish = (granted) => {
       game.adPaused = false;
+      game.gdPaused = false;
       if (game.audio && prevAudioState === "running") game.audio.resume();
       this.busy = false;
       if (granted) {
@@ -568,17 +651,16 @@ const AdManager = {
 
     try {
       if (window.gdsdk && typeof window.gdsdk.showAd === "function") {
-        let rewarded = false;
-        window.GD_OPTIONS = Object.assign(window.GD_OPTIONS || {}, {
-          onEvent: (event) => {
-            if (event && event.name === "SDK_REWARDED_WATCH_COMPLETE") rewarded = true;
-            if (event && event.name === "SDK_GAME_START") finish(rewarded);
-          }
-        });
+        gdRewardEarned = false;
+        gdRewardCallback = (granted) => finish(granted);
+        setGdPauseState(true, game);
         await window.gdsdk.showAd({ adType: "rewarded" });
         return;
       }
-    } catch (e) {}
+    } catch (e) {
+      gdRewardCallback = null;
+      gdRewardEarned = false;
+    }
 
     const adOv = document.getElementById("ad-ov");
     adOv.style.display = "flex";
@@ -812,7 +894,6 @@ const TYPE_META = {
 };
 
 const TASOMON_CATALOG = [
-  // --- SERİ 1 (seri1.webp) ---
   { id: 1,   code: "#001b", name: "MINI-TERRA",   type: "toprak",   sheet: 1, row: 0, col: 0 },
   { id: 2,   code: "#002b", name: "ORE-PUP",      type: "toprak",   sheet: 1, row: 0, col: 1 },
   { id: 3,   code: "#003b", name: "SAND-TINY",    type: "toprak",   sheet: 1, row: 0, col: 2 },
@@ -830,7 +911,6 @@ const TASOMON_CATALOG = [
   { id: 15,  code: "#015b", name: "WAVE-PUP",     type: "su",       sheet: 1, row: 3, col: 2 },
   { id: 16,  code: "#016b", name: "DEEP-RAY-FRY", type: "su",       sheet: 1, row: 3, col: 3 },
 
-  // --- SERİ 2 (seri2.webp) ---
   { id: 17,  code: "#033b", name: "CRAG-TOT",     type: "kaya",     sheet: 2, row: 0, col: 0 },
   { id: 18,  code: "#034b", name: "GEM-CUB",      type: "kaya",     sheet: 2, row: 0, col: 1 },
   { id: 19,  code: "#035b", name: "SLATE-PUP",    type: "kaya",     sheet: 2, row: 0, col: 2 },
@@ -848,7 +928,6 @@ const TASOMON_CATALOG = [
   { id: 31,  code: "#047b", name: "SUBTERRA-TOT", type: "yeralti",  sheet: 2, row: 3, col: 2 },
   { id: 32,  code: "#048b", name: "LUMEN-CUB",    type: "yeralti",  sheet: 2, row: 3, col: 3 },
 
-  // --- SERİ 3 (seri3.webp) ---
   { id: 33,  code: "#017b", name: "MINI-ARCANIS", type: "buyucu",   sheet: 3, row: 0, col: 0 },
   { id: 34,  code: "#018b", name: "RUNE-PUP",     type: "buyucu",   sheet: 3, row: 0, col: 1 },
   { id: 35,  code: "#019b", name: "PYRO-KIT",     type: "buyucu",   sheet: 3, row: 0, col: 2 },
@@ -866,7 +945,6 @@ const TASOMON_CATALOG = [
   { id: 47,  code: "#031b", name: "TESLA-TOT",    type: "elektrik", sheet: 3, row: 3, col: 2 },
   { id: 48,  code: "#032b", name: "DYNA-MOUSE",   type: "elektrik", sheet: 3, row: 3, col: 3 },
 
-  // --- SERİ 4 (seri4.webp) ---
   { id: 49,  code: "#033",  name: "CRAGHORN",     type: "kaya",     sheet: 4, row: 0, col: 0 },
   { id: 50,  code: "#034",  name: "GEMTREAD",     type: "kaya",     sheet: 4, row: 0, col: 1 },
   { id: 51,  code: "#035",  name: "SLATECLAW",    type: "kaya",     sheet: 4, row: 0, col: 2 },
@@ -884,7 +962,6 @@ const TASOMON_CATALOG = [
   { id: 63,  code: "#047",  name: "SUBTERRAX",    type: "yeralti",  sheet: 4, row: 3, col: 2 },
   { id: 64,  code: "#048",  name: "LUMENVAULT",   type: "yeralti",  sheet: 4, row: 3, col: 3 },
 
-  // --- SERİ 5 (seri5.webp) ---
   { id: 65,  code: "#001",  name: "TERRAMAX",     type: "toprak",   sheet: 5, row: 0, col: 0 },
   { id: 66,  code: "#002",  name: "OREHOUND",     type: "toprak",   sheet: 5, row: 0, col: 1 },
   { id: 67,  code: "#003",  name: "SANDSTRIKER",  type: "toprak",   sheet: 5, row: 0, col: 2 },
@@ -902,7 +979,6 @@ const TASOMON_CATALOG = [
   { id: 79,  code: "#015",  name: "WAVEFANG",     type: "su",       sheet: 5, row: 3, col: 2 },
   { id: 80,  code: "#016",  name: "DEEPRAY",      type: "su",       sheet: 5, row: 3, col: 3 },
 
-  // --- SERİ 6 (seri6.webp) ---
   { id: 81,  code: "#017",  name: "ARCANIS",      type: "buyucu",   sheet: 6, row: 0, col: 0 },
   { id: 82,  code: "#018",  name: "RUNESHAPER",   type: "buyucu",   sheet: 6, row: 0, col: 1 },
   { id: 83,  code: "#019",  name: "PYROVIXEN",    type: "buyucu",   sheet: 6, row: 0, col: 2 },
@@ -920,7 +996,6 @@ const TASOMON_CATALOG = [
   { id: 95,  code: "#031",  name: "TESLAWYRM",    type: "elektrik", sheet: 6, row: 3, col: 2 },
   { id: 96,  code: "#032",  name: "DYNAMON",      type: "elektrik", sheet: 6, row: 3, col: 3 },
 
-  // --- SERİ 7 (seri7.webp) ---
   { id: 97,  code: "#049",  name: "ASTRALION",    type: "efsanevi", sheet: 7, row: 0, col: 0 },
   { id: 98,  code: "#050",  name: "TITANIS",      type: "efsanevi", sheet: 7, row: 0, col: 1 },
   { id: 99,  code: "#051",  name: "SOLARIUS",     type: "efsanevi", sheet: 7, row: 0, col: 2 },
@@ -957,7 +1032,6 @@ class SheetSpriteLoader {
   constructor() {
     this.images = {};
     this.loaded = {};
-    // Her levha için hassas ızgara ve daire hizalama ayarları
     this.SHEET_LAYOUT = {
       1: { topMargin: 0.095, bottomMargin: 0.020, leftMargin: 0.022, rightMargin: 0.022, colSpacing: 0, rowSpacing: 0, pad: 0.095, cxOffset: 0.0, cyOffset: -0.008, zoom: 1.16 },
       2: { topMargin: 0.095, bottomMargin: 0.020, leftMargin: 0.022, rightMargin: 0.022, colSpacing: 0, rowSpacing: 0, pad: 0.095, cxOffset: 0.0, cyOffset: -0.008, zoom: 1.16 },
@@ -965,7 +1039,6 @@ class SheetSpriteLoader {
       4: { topMargin: 0.095, bottomMargin: 0.020, leftMargin: 0.022, rightMargin: 0.022, colSpacing: 0, rowSpacing: 0, pad: 0.095, cxOffset: 0.0, cyOffset: -0.008, zoom: 1.16 },
       5: { topMargin: 0.095, bottomMargin: 0.020, leftMargin: 0.022, rightMargin: 0.022, colSpacing: 0, rowSpacing: 0, pad: 0.095, cxOffset: 0.0, cyOffset: -0.008, zoom: 1.16 },
       6: { topMargin: 0.095, bottomMargin: 0.020, leftMargin: 0.022, rightMargin: 0.022, colSpacing: 0, rowSpacing: 0, pad: 0.095, cxOffset: 0.0, cyOffset: -0.008, zoom: 1.16 },
-      // seri7 (Legends & Champions): Her satırın üstünde ara başlık (LEGENDARY, HUMANOID, ANGEL, HUMANS) olduğu için açık rowCenters dizisi
       7: {
         topMargin: 0.125,
         bottomMargin: 0.020,
@@ -1073,7 +1146,6 @@ class SheetSpriteLoader {
       r * 2
     );
 
-    // İnce cam/plastik üst yansıma (specular gloss)
     const gloss = ctx.createLinearGradient(x - r, y - r, x + r * 0.4, y + r * 0.4);
     gloss.addColorStop(0, "rgba(255,255,255,0.24)");
     gloss.addColorStop(0.35, "rgba(255,255,255,0.05)");
@@ -1145,7 +1217,7 @@ const rollChipTaso = (typeKey, ch, isPaidPack = true) => {
   return { art, tag };
 };
 
-/* ---------- Envanter (Yalnızca staked tasolar kaybedilir/kazanılır) ---------- */
+/* ---------- Envanter ---------- */
 const Inv = {
   d: {},
   lost: {},
@@ -1223,7 +1295,6 @@ const TasoSpriteCache = {
     const mon = CHARS[o.art] || CHARS[0];
 
     c.translate(cx, cy);
-    // Gölge kenarı
     c.fillStyle = "rgba(0,0,0,.35)";
     c.beginPath();
     c.arc(0, rr * .07, rr, 0, TAU);
@@ -1351,12 +1422,14 @@ class AudioEngine {
     if (!this.c) {
       try { this.c = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
     }
-    if (this.c && this.c.state === "suspended") this.c.resume();
+    if (this.c && this.c.state === "suspended" && !gdActiveGame?.gdPaused && !gdActiveGame?.adPaused) {
+      this.c.resume();
+    }
   }
   suspend() { try { if (this.c && this.c.state === "running") this.c.suspend(); } catch (e) {} }
   resume() { try { if (this.c && this.c.state === "suspended") this.c.resume(); } catch (e) {} }
   noise(dur, f, q, vol) {
-    const c = this.c; if (!c) return;
+    const c = this.c; if (!c || c.state !== "running") return;
     const n = c.sampleRate * dur | 0;
     const b = c.createBuffer(1, n, c.sampleRate);
     const d = b.getChannelData(0);
@@ -1367,7 +1440,7 @@ class AudioEngine {
     s.connect(fl); fl.connect(g); g.connect(c.destination); s.start();
   }
   tone(f0, f1, dur, vol, type) {
-    const c = this.c; if (!c) return;
+    const c = this.c; if (!c || c.state !== "running") return;
     const o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
     o.type = type || "sine";
     o.frequency.setValueAtTime(f0, t);
@@ -1620,7 +1693,6 @@ class Renderer {
       sy = Math.max(.07, Math.abs(Math.cos(p.ang)));
       face = (p.up0 !== (Math.cos(p.ang) < 0)) ? "art" : "back";
     }
-    // Çok katmanlı yumuşak gölge
     const shOff = p.z * 0.14;
     const shScale = 1 - 0.28 * Math.min(1, p.z / 400);
     c.fillStyle = `rgba(0,0,0,${0.22 - 0.1 * Math.min(1, p.z / 400)})`;
@@ -1635,7 +1707,6 @@ class Renderer {
     const maxR = Math.max(W, H) * 0.78;
 
     if (id === 0) {
-      // 1) Asfalt Sokak: koyu gri doku, çatlaklar, sarı/beyaz oyun çizgisi, sıcak ışık
       const gr = g.createRadialGradient(CX, CY * 0.85, 20, CX, CY, maxR);
       gr.addColorStop(0, "#4b5159");
       gr.addColorStop(0.55, "#32373e");
@@ -1646,7 +1717,6 @@ class Renderer {
       g.fillStyle = this.getNoisePattern(g);
       g.fillRect(0, 0, W, H);
 
-      // Hafif çatlaklar
       g.strokeStyle = "rgba(10,12,15,0.45)";
       g.lineWidth = 1.5;
       for (let i = 0; i < 6; i++) {
@@ -1659,7 +1729,6 @@ class Renderer {
         }
         g.stroke();
       }
-      // Kaldırım / yol çizgisi
       g.strokeStyle = "rgba(255,210,63,0.42)";
       g.lineWidth = 4;
       g.setLineDash([22, 16]);
@@ -1673,7 +1742,6 @@ class Renderer {
       g.beginPath(); g.arc(CX, CY, R * 2.65, 0, TAU); g.stroke();
       g.setLineDash([]);
     } else if (id === 1) {
-      // 2) Ahşap Masa: yatay ahşap damarlar, birleşim çizgileri, sıcak spot ışığı
       const gr = g.createRadialGradient(CX, CY, 20, CX, CY, maxR);
       gr.addColorStop(0, "#9e6b3f");
       gr.addColorStop(0.6, "#6f4624");
@@ -1688,7 +1756,6 @@ class Renderer {
         g.strokeStyle = "rgba(35,18,6,0.45)";
         g.lineWidth = 2;
         g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
-        // Damar çizgileri
         g.strokeStyle = "rgba(50,26,8,0.18)";
         g.lineWidth = 1;
         for (let k = 0; k < 4; k++) {
@@ -1705,2152 +1772,4 @@ class Renderer {
       g.strokeStyle = "rgba(255,235,190,0.28)";
       g.lineWidth = 3;
       g.beginPath(); g.arc(CX, CY, R * 2.6, 0, TAU); g.stroke();
-    } else if (id === 2) {
-      // 3) Okul Bahçesi Betonu: sıcak taş/beton dokusu, tebeşir daire, yaprak detayları
-      const gr = g.createRadialGradient(CX, CY, 20, CX, CY, maxR);
-      gr.addColorStop(0, "#c8bfa8");
-      gr.addColorStop(0.55, "#9e947e");
-      gr.addColorStop(1, "#5c5648");
-      g.fillStyle = gr;
-      g.fillRect(0, 0, W, H);
-
-      g.fillStyle = this.getNoisePattern(g);
-      g.fillRect(0, 0, W, H);
-
-      // Beton derzleri
-      g.strokeStyle = "rgba(60,55,45,0.22)";
-      g.lineWidth = 2;
-      for (let x = W * 0.25; x < W; x += W * 0.25) {
-        g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
-      }
-      for (let y = H * 0.33; y < H; y += H * 0.33) {
-        g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
-      }
-      // Tebeşir oyun çemberi
-      g.strokeStyle = "rgba(255,255,255,0.62)";
-      g.lineWidth = 4;
-      g.setLineDash([14, 10]);
-      g.beginPath(); g.arc(CX, CY, R * 2.65, 0, TAU); g.stroke();
-      g.setLineDash([]);
-      // Ufak yaprak/toz benekleri
-      g.fillStyle = "rgba(92,130,52,0.35)";
-      for (let i = 0; i < 8; i++) {
-        g.beginPath();
-        g.ellipse((i * 149 + 30) % W, (i * 97 + 40) % H, 7, 3.5, i * 0.8, 0, TAU);
-        g.fill();
-      }
-    } else {
-      // 4) Arena Turnuva Matı: koyu lacivert/turkuaz hexagon/grid, neon çember
-      const gr = g.createRadialGradient(CX, CY, 15, CX, CY, maxR);
-      gr.addColorStop(0, "#0f3d4c");
-      gr.addColorStop(0.55, "#0a2433");
-      gr.addColorStop(1, "#040d14");
-      g.fillStyle = gr;
-      g.fillRect(0, 0, W, H);
-
-      // Grid / Arena çizgileri
-      g.strokeStyle = "rgba(56,189,248,0.14)";
-      g.lineWidth = 1;
-      const step = 38;
-      for (let x = 0; x < W; x += step) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
-      for (let y = 0; y < H; y += step) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
-
-      // Neon iç çember
-      g.save();
-      g.strokeStyle = "rgba(56,189,248,0.85)";
-      g.shadowColor = "#38bdf8";
-      g.shadowBlur = 16;
-      g.lineWidth = 3.5;
-      g.beginPath(); g.arc(CX, CY, R * 2.65, 0, TAU); g.stroke();
-      g.restore();
-
-      g.strokeStyle = "rgba(255,210,63,0.45)";
-      g.lineWidth = 2;
-      g.setLineDash([8, 8]);
-      g.beginPath(); g.arc(CX, CY, R * 2.95, 0, TAU); g.stroke();
-      g.setLineDash([]);
-    }
-
-    // Ortak derinlik vinyeti ve çerçeve
-    const vig = g.createRadialGradient(CX, CY, Math.min(W, H) * 0.28, CX, CY, maxR);
-    vig.addColorStop(0, "rgba(0,0,0,0)");
-    vig.addColorStop(1, "rgba(0,0,0,0.42)");
-    g.fillStyle = vig;
-    g.fillRect(0, 0, W, H);
-    g.lineWidth = 8;
-    g.strokeStyle = id === 3 ? "rgba(56,189,248,0.35)" : "rgba(40,26,14,0.72)";
-    g.strokeRect(0, 0, W, H);
-  }
-  swing(s, c) {
-    const R = this.R, k = Math.min(1, s.t / s.dur), e = k * k;
-    c.save(); c.fillStyle = "rgba(30,30,50,.88)"; c.strokeStyle = "#fff"; c.lineWidth = 3;
-    if (s.style === 0) {
-      const y = s.y - (1 - e) * 170, sc = 1 + (1 - e) * .6;
-      c.beginPath(); c.arc(s.x, y, R * .9 * sc, 0, TAU); c.fill(); c.stroke();
-    } else if (s.style === 1) {
-      const x = s.x - (1 - e) * 220;
-      c.beginPath(); c.ellipse(x, s.y, R * .9, R * .55, 0, 0, TAU); c.fill(); c.stroke();
-    } else {
-      const d = (1 - e) * 80 + R * .5;
-      for (const g of [-1, 1]) { c.beginPath(); c.arc(s.x + g * d, s.y, R * .4, 0, TAU); c.fill(); c.stroke(); }
-    }
-    c.restore();
-  }
-  draw(G, t) {
-    if (!this.felt) return;
-    const c = this.c, d = this.d;
-    c.setTransform(d, 0, 0, d, 0, 0);
-    c.save();
-    if (this.shake > .2) c.translate((Math.random() - .5) * this.shake, (Math.random() - .5) * this.shake);
-    c.drawImage(this.felt, 0, 0, this.W, this.H);
-    for (const sw of this.shockwaves) {
-      const alpha = Math.max(0, sw.l / sw.m);
-      c.save();
-      c.strokeStyle = `rgba(255,235,170,${alpha * 0.65})`;
-      c.lineWidth = 3.5 * alpha + 1;
-      c.beginPath(); c.arc(sw.x, sw.y, sw.r, 0, TAU); c.stroke();
-      c.restore();
-    }
-    const sb = this._sortBuf;
-    sb.length = G.pogs.length;
-    for (let i = 0; i < G.pogs.length; i++) sb[i] = G.pogs[i];
-    sb.sort((a, b) => ((a.z > 1) - (b.z > 1)) || a.layer - b.layer);
-    for (let i = 0; i < sb.length; i++) this.pog(sb[i], t);
-    for (const p of this.parts) {
-      c.fillStyle = `rgba(${p.col},${Math.max(0, p.l / p.m)})`;
-      c.beginPath(); c.arc(p.x, p.y, p.s, 0, TAU); c.fill();
-    }
-    if (G.aim && G.phase === "aim") {
-      const a = G.aim, k = a.power / 100, R = this.R;
-      c.save(); c.translate(a.x, a.y);
-      c.fillStyle = "rgba(15,15,30,.4)"; c.beginPath(); c.arc(0, 0, R * .9, 0, TAU); c.fill();
-      c.setLineDash([6, 5]); c.strokeStyle = "#fff"; c.lineWidth = 2; c.stroke(); c.setLineDash([]);
-      c.font = (R * .8) + "px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
-      c.fillText(STY[G.style].ic, 0, 0); c.textBaseline = "alphabetic";
-      c.strokeStyle = `hsl(${120 - 120 * k},95%,55%)`; c.lineWidth = 7;
-      c.beginPath(); c.arc(0, 0, R * 1.15, -Math.PI / 2, -Math.PI / 2 + k * TAU); c.stroke();
-      c.restore();
-      const bx = 14, bh = this.H * .55, by = (this.H - bh) / 2;
-      c.fillStyle = "rgba(0,0,0,.45)"; c.fillRect(bx, by, 22, bh);
-      const gr = c.createLinearGradient(0, by + bh, 0, by);
-      gr.addColorStop(0, "#3ddc4a"); gr.addColorStop(.6, "#ffd23f"); gr.addColorStop(1, "#ff3b30");
-      c.fillStyle = gr; c.fillRect(bx, by + bh * (1 - k), 22, bh * k);
-      c.strokeStyle = "#fff"; c.lineWidth = 2; c.strokeRect(bx, by, 22, bh);
-    }
-    if (G.swing) this.swing(G.swing, c);
-    if (this.banner) {
-      const b = this.banner, k = b.t / b.m;
-      c.save(); c.globalAlpha = Math.min(1, k * 2);
-      c.translate(this.W / 2, this.H * .22);
-      c.font = "900 46px 'Trebuchet MS',sans-serif"; c.textAlign = "center";
-      c.lineWidth = 7; c.strokeStyle = "#2b1a0a"; c.lineJoin = "round";
-      c.strokeText(b.txt, 0, 0); c.fillStyle = "#ffd23f"; c.fillText(b.txt, 0, 0);
-      c.restore();
-    }
-    c.restore();
-  }
-}
-
-class InputController {
-  constructor(cv, h) {
-    const pos = e => {
-      const r = cv.getBoundingClientRect();
-      return [e.clientX - r.left, e.clientY - r.top];
-    };
-    cv.addEventListener("pointerdown", e => {
-      e.preventDefault();
-      try { cv.setPointerCapture(e.pointerId); } catch (_) {}
-      h.down(...pos(e));
-    });
-    cv.addEventListener("pointermove", e => h.move(...pos(e)));
-    cv.addEventListener("pointerup", () => h.up());
-    cv.addEventListener("pointercancel", () => h.up());
-  }
-}
-
-function getRoomShareUrl(code) {
-  try {
-    const u = new URL(window.location.href);
-    u.searchParams.set("oda", code);
-    return u.toString();
-  } catch (e) {
-    return window.location.href;
-  }
-}
-
-function shareWhatsApp(code, playerName) {
-  const link = getRoomShareUrl(code);
-  const msg = `🎮 *TASÓMON* oyununa davetlisin!\n👤 ${playerName || "Arkadaşın"} seni bekliyor.\n🔑 Oda Kodu: *${code}*\n👉 Hemen katıl: ${link}`;
-  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
-}
-
-function copyTextSafe(text, btn) {
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.style.position = "fixed";
-  ta.style.left = "-9999px";
-  document.body.appendChild(ta);
-  ta.select();
-  try {
-    document.execCommand("copy");
-    if (btn) {
-      const old = btn.textContent;
-      btn.textContent = "✅ Kopyalandı!";
-      setTimeout(() => { btn.textContent = old; }, 1600);
-    }
-  } catch (e) {}
-  document.body.removeChild(ta);
-}
-
-/* ---------- Oyun Durumu ve Sınıfı ---------- */
-class GameState {
-  constructor() {
-    this.pogs = [];
-    this.players = [];
-    this.phase = "setup";
-    this.aim = null;
-    this.turn = 0;
-    this.cfg = { n: 2, ai: 1, stake: 2, ground: 0 };
-    this.names = [];
-    this.roomCode = null;
-    this.inLobby = false;
-    this.myReady = false;
-    this.aiTimer = null;
-    this.waitResultTimer = null;
-    this.bc = null;
-    this.onlinePeers = new Map();
-    this.roomMembers = [];
-    this.unsubMeta = null;
-    this.matchMode = "bot";
-    this.adPaused = false;
-    this.matchmaking = { active: false, capacity: 2 };
-    this.roomSeatIds = [];
-  }
-  get cur() { return this.players[this.turn]; }
-}
-
-class Game extends GameState {
-  constructor() {
-    super();
-    this.audio = new AudioEngine();
-    this.phys = new PhysicsAnalyzer();
-    this.r = new Renderer($("#cv"));
-    this.lastLand = 0;
-    this.style = 0;
-    this.swing = null;
-    this.motionStreamTimer = 0;
-    this._lastPongTs = 0;
-    this._lastCloudPingTs = 0;
-    this._lastOnlineBarTs = 0;
-    this._lastOnlineBarHtml = "";
-    this._onlineBarTimer = null;
-    this._lastHudKey = "";
-    this._lastFitKey = "";
-    this.buildMenu();
-    this.initCalibrationUI();
-    this.phys.onLand = p => {
-      const n = performance.now();
-      if (n - this.lastLand > 45) { this.audio.land(); this.lastLand = n; }
-      this.r.burst(p.x, p.y, 5, .4, true);
-    };
-
-    this.input = new InputController($("#cv"), {
-      down: (x, y) => this.down(x, y),
-      move: (x, y) => this.move(x, y),
-      up: () => this.up()
-    });
-
-    addEventListener("resize", () => {
-      const f = this.r.resize();
-      if (f) this.pogs.forEach(p => { p.x *= f.fx; p.y *= f.fy; p.r = this.r.R; });
-    });
-
-    // Sekme bazlı benzersiz peerId: aynı cihaz/linkten girenler birbirinin yerine geçmez
-    try {
-      let pid = sessionStorage.getItem("tasomon_peer_id");
-      if (!pid) {
-        pid = Math.random().toString(36).slice(2, 10);
-        sessionStorage.setItem("tasomon_peer_id", pid);
-      }
-      this.peerId = pid;
-    } catch (e) {
-      this.peerId = Math.random().toString(36).slice(2, 10);
-    }
-
-    // URL/oda kontrolünden önce kayıtlı isimleri yükle
-    try {
-      const savedNames = JSON.parse(localStorage.getItem("tasomon_names") || "[]");
-      if (Array.isArray(savedNames)) this.names = savedNames.map(sanitize);
-    } catch (e) { this.names = []; }
-
-    Wallet.load();
-    this.initOnlineSync();
-
-    const urlCode = new URLSearchParams(window.location.search).get("oda");
-    if (urlCode && /^\d{4}$/.test(urlCode)) {
-      if (!this.names[0]) {
-        this.pendingRoomCode = urlCode;
-        this.menu();
-      } else {
-        this.enterLobby(urlCode);
-      }
-    } else {
-      this.menu();
-    }
-
-    requestAnimationFrame(t => this.loop(t));
-  }
-
-  async initOnlineSync() {
-    try {
-      this.bc = new BroadcastChannel("tasomon_online_v1");
-      this.bc.onmessage = e => {
-        const m = e.data;
-        if (!m || m.from === this.peerId) return;
-        if (m.type === "ping" || m.type === "pong") {
-          const isNew = !this.onlinePeers.has(m.from);
-          this.onlinePeers.set(m.from, {
-            name: m.name, room: m.room, ready: !!m.ready,
-            seeking: !!m.seeking, capacity: m.capacity || 2, ts: Date.now()
-          });
-          const now = Date.now();
-          if (m.type === "ping" && (isNew || now - this._lastPongTs > 8000)) {
-            this._lastPongTs = now;
-            this.bc.postMessage({
-              type: "pong", from: this.peerId, name: this.names[0] || "Oyuncu 1",
-              room: this.roomCode, ready: this.myReady,
-              seeking: this.matchmaking.active, capacity: this.matchmaking.capacity
-            });
-          }
-          this.scheduleOnlineBar();
-          if (this.inLobby && m.room === this.roomCode) this.renderLobby();
-          if (this.matchmaking.active) this.handleMatchmakingCheck();
-        } else if (m.type === "mm_invite" && m.target === this.peerId) {
-          this.acceptMatchInvite(m.roomCode, m.players, m.groundId, m.seatIds);
-        } else if (m.type === "start_room" && this.inLobby && m.room === this.roomCode) {
-          this.startRoomMatch(m.players, m.groundId);
-        } else if (m.type === "turn_expire" && this.roomCode && m.room === this.roomCode) {
-          this.onRemoteExpire(m);
-        } else if (m.type === "rematch_ready" && this.roomCode && m.room === this.roomCode) {
-          this.onRematchReady(m);
-        } else if (m.type === "rematch_leave" && this.roomCode && m.room === this.roomCode) {
-          this.onRematchLeave(m);
-        } else if (m.type === "rematch_start" && this.roomCode && m.room === this.roomCode) {
-          this.onRematchStart(m);
-        }
-      };
-    } catch (e) {}
-
-    MqttRelay.init(
-      this.peerId,
-      m => {
-        if (!m || m.from === this.peerId) return;
-        if (m.type === "ping" || m.type === "pong") {
-          this.onlinePeers.set(m.from, {
-            name: m.name, room: m.room, ready: !!m.ready,
-            seeking: !!m.seeking, capacity: m.capacity || 2, ts: Date.now()
-          });
-          this.scheduleOnlineBar();
-          if (this.inLobby && m.room === this.roomCode) this.renderLobby();
-          if (this.matchmaking.active) this.handleMatchmakingCheck();
-        } else if (m.type === "mm_invite" && m.target === this.peerId) {
-          this.acceptMatchInvite(m.roomCode, m.players, m.groundId, m.seatIds);
-        }
-      },
-      m => {
-        if (!m || m.from === this.peerId) return;
-        if (m.type === "room_ping" || m.type === "room_pong") {
-          const prev = this.onlinePeers.get(m.from);
-          const changed = !prev || prev.ready !== !!m.ready || prev.room !== m.room || prev.name !== m.name;
-          this.onlinePeers.set(m.from, { name: m.name, room: m.room, ready: !!m.ready, ts: Date.now() });
-          if (m.type === "room_ping" && this.inLobby && m.room === this.roomCode && (!prev || Date.now() - (prev._pongAt || 0) > 6000)) {
-            this.onlinePeers.get(m.from)._pongAt = Date.now();
-            MqttRelay.publishRoom(this.roomCode, {
-              type: "room_pong", from: this.peerId, name: this.names[0] || "Oyuncu 1",
-              room: this.roomCode, ready: this.myReady
-            });
-          }
-          this.scheduleOnlineBar();
-          if (this.inLobby && m.room === this.roomCode && changed) this.renderLobby();
-        } else if (m.type === "start_room" && this.inLobby && m.room === this.roomCode) {
-          this.startRoomMatch(m.players, m.groundId);
-        } else if (m.type === "coin_toss" && m.room === this.roomCode) {
-          this.onRemoteCoinToss(m);
-        } else if (m.type === "toss_winner" && m.room === this.roomCode) {
-          this.onRemoteTossWinner(m);
-        } else if (m.type === "online_pick" && m.room === this.roomCode) {
-          this.onRemoteOnlinePick(m);
-        } else if (m.type === "deal_sync" && m.room === this.roomCode) {
-          this.onDealSync(m);
-        } else if (m.type === "remote_fire" && m.room === this.roomCode) {
-          this.onRemoteFire(m);
-        } else if (m.type === "turn_motion" && m.room === this.roomCode) {
-          this.onTurnMotion(m);
-        } else if (m.type === "turn_result" && m.room === this.roomCode) {
-          this.onTurnResult(m);
-        } else if (m.type === "turn_expire" && m.room === this.roomCode) {
-          this.onRemoteExpire(m);
-        } else if (m.type === "rematch_ready" && m.room === this.roomCode) {
-          this.onRematchReady(m);
-        } else if (m.type === "rematch_leave" && m.room === this.roomCode) {
-          this.onRematchLeave(m);
-        } else if (m.type === "rematch_start" && m.room === this.roomCode) {
-          this.onRematchStart(m);
-        }
-      }
-    ).then(ok => {
-      if (ok) {
-        if (this.inLobby && this.roomCode) MqttRelay.joinRoom(this.roomCode);
-        this.broadcastState(true);
-        if (this.inLobby) this.renderLobby();
-      }
-    });
-
-    const ok = await CloudSync.init();
-    if (ok) {
-      CloudSync.watchOnline(list => {
-        const now = Date.now();
-        list.forEach(p => {
-          if (p.id === this.peerId) return;
-          if (now - (p.ts || 0) < 35000) {
-            this.onlinePeers.set(p.id, {
-              name: p.name, room: p.room, ready: !!p.ready,
-              seeking: !!p.seeking, capacity: p.capacity || 2, ts: p.ts
-            });
-          }
-        });
-        this.scheduleOnlineBar();
-        if (this.matchmaking.active) this.handleMatchmakingCheck();
-      });
-      CloudSync.pingOnline(this.peerId, this.names[0] || "Oyuncu 1", this.roomCode, this.matchmaking.active, this.matchmaking.capacity);
-      if (this.inLobby && this.roomCode) this.attachCloudRoom(this.roomCode);
-    }
-
-    const jitter = Math.floor(Math.random() * 1500);
-    setInterval(() => {
-      const inActiveMatch = this.phase !== "setup" && !this.inLobby && !this.matchmaking.active;
-      if (!inActiveMatch || !this._lastPingAt || Date.now() - this._lastPingAt > 15000) {
-        this._lastPingAt = Date.now();
-        this.broadcastState(false);
-      }
-      const now = Date.now();
-      for (const [k, v] of this.onlinePeers) if (now - v.ts > 35000) this.onlinePeers.delete(k);
-      this.scheduleOnlineBar();
-      if (this.inLobby) this.renderLobby();
-      if (this.matchmaking.active) this.handleMatchmakingCheck();
-    }, 8000 + jitter);
-    this.renderOnlineBar();
-  }
-
-  attachCloudRoom(code) {
-    MqttRelay.joinRoom(code);
-    if (!CloudSync.ready) return;
-    CloudSync.joinRoom(code, this.peerId, this.names[0] || "Oyuncu 1", this.myReady);
-    CloudSync.watchRoom(code, members => {
-      this.roomMembers = members;
-      if (this.inLobby) this.renderLobby();
-    });
-    if (this.unsubMeta) { this.unsubMeta(); this.unsubMeta = null; }
-    this.unsubMeta = CloudSync.watchRoomMeta(code, (names, meta) => {
-      if (this.inLobby && this.roomCode === code) {
-        this.startRoomMatch(names, meta ? meta.groundId : undefined);
-      }
-    });
-  }
-
-  broadcastState(forceCloud = true) {
-    const name = this.names[0] || "Oyuncu 1";
-    const payload = {
-      type: "ping", from: this.peerId, name, room: this.roomCode,
-      ready: this.myReady, seeking: this.matchmaking.active, capacity: this.matchmaking.capacity || 2
-    };
-    this.bc && this.bc.postMessage(payload);
-    if (MqttRelay.ready) {
-      MqttRelay.publishOnline(payload);
-      if (this.roomCode) MqttRelay.publishRoom(this.roomCode, { ...payload, type: "room_ping" });
-    }
-    const now = Date.now();
-    if (CloudSync.ready && (forceCloud || now - this._lastCloudPingTs > 20000)) {
-      this._lastCloudPingTs = now;
-      CloudSync.pingOnline(this.peerId, name, this.roomCode, this.matchmaking.active, this.matchmaking.capacity || 2);
-      if (this.inLobby && this.roomCode) {
-        CloudSync.joinRoom(this.roomCode, this.peerId, name, this.myReady);
-      }
-    }
-  }
-
-  getMyPlayerIdx() {
-    if (!this.roomCode || !Array.isArray(this.roomSeatIds) || !this.roomSeatIds.length) return 0;
-    const idx = this.roomSeatIds.indexOf(this.peerId);
-    return idx >= 0 ? idx : 0;
-  }
-
-  isMyOnlineTurn() {
-    if (!this.roomCode) return true;
-    return this.turn === this.myPlayerIdx;
-  }
-
-  getRoomPlayers() {
-    const map = new Map();
-    map.set(this.peerId, { id: this.peerId, name: this.names[0] || "Oyuncu 1", ready: this.myReady, me: true });
-    for (const m of (this.roomMembers || [])) {
-      if (m.id === this.peerId) continue;
-      map.set(m.id, { id: m.id, name: m.name || "Oyuncu", ready: !!m.ready, me: false });
-    }
-    const now = Date.now();
-    for (const [id, p] of this.onlinePeers.entries()) {
-      if (id === this.peerId) continue;
-      if (p.room === this.roomCode && now - (p.ts || 0) < 25000) {
-        map.set(id, { id, name: p.name || "Oyuncu", ready: !!p.ready, me: false });
-      }
-    }
-    return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
-  }
-
-  scheduleOnlineBar() {
-    const now = Date.now();
-    if (now - this._lastOnlineBarTs >= 1000) {
-      this._lastOnlineBarTs = now;
-      this.renderOnlineBar();
-      return;
-    }
-    if (!this._onlineBarTimer) {
-      this._onlineBarTimer = setTimeout(() => {
-        this._onlineBarTimer = null;
-        this._lastOnlineBarTs = Date.now();
-        this.renderOnlineBar();
-      }, 1000 - (now - this._lastOnlineBarTs));
-    }
-  }
-  renderOnlineBar() {
-    const el = $("#ob-list"); if (!el) return;
-    const me = this.names[0] || "Oyuncu 1";
-    const totalOnline = 1 + this.onlinePeers.size;
-    const items = [
-      `<span class="ob-pill" style="border-color:#4cd964;font-weight:800"><span class="ob-dot"></span>${totalOnline} Aktif</span>`,
-      `<span class="ob-pill"><span class="ob-dot"></span>${sanitize(me)} (Sen)${this.roomCode ? ` #${this.roomCode}` : ""}</span>`
-    ];
-    let shown = 0;
-    const maxPills = 8;
-    if (this.roomCode) {
-      for (const p of this.onlinePeers.values()) {
-        if (p.room === this.roomCode && shown < maxPills) {
-          items.push(`<span class="ob-pill"><span class="ob-dot"></span>${sanitize(p.name)} #${p.room}</span>`);
-          shown++;
-        }
-      }
-    }
-    for (const p of this.onlinePeers.values()) {
-      if (shown >= maxPills) break;
-      if (this.roomCode && p.room === this.roomCode) continue;
-      items.push(`<span class="ob-pill"><span class="ob-dot"></span>${sanitize(p.name)}${p.room ? ` #${p.room}` : ""}</span>`);
-      shown++;
-    }
-    const remaining = this.onlinePeers.size - shown;
-    if (remaining > 0) {
-      items.push(`<span class="ob-pill">+${remaining} oyuncu</span>`);
-    }
-    const html = items.join("");
-    if (html !== this._lastOnlineBarHtml) {
-      this._lastOnlineBarHtml = html;
-      el.innerHTML = html;
-    }
-  }
-
-  buildMenu() {
-    const m = document.createElement("div"); m.id = "sty";
-    m.innerHTML = STY.map((s, i) => `<button data-s="${i}"><b>${s.ic}</b><small>${s.n}</small><i></i></button>`).join("");
-    $("#stage").appendChild(m);
-    m.onclick = e => {
-      const b = e.target.closest("button");
-      if (!b || this.phase !== "aim" || this.cur.ai || this.aim) return;
-      this.style = +b.dataset.s;
-      this.audio.init();
-      this.fit();
-    };
-  }
-
-  fit() {
-    const m = $("#sty");
-    if (!m || !this.pogs.length) return;
-    const v = this.effs(), best = v.indexOf(Math.max(...v));
-    const isOff = !!(this.cur && (this.cur.ai || (this.roomCode && !this.isMyOnlineTurn())));
-    const key = `${isOff}|${this.style}|${best}|${v.map(x => x >= .9 ? 3 : x >= .6 ? 2 : 1).join("")}`;
-    if (key === this._lastFitKey) return;
-    this._lastFitKey = key;
-    m.classList.toggle("off", isOff);
-    m.querySelectorAll("button").forEach((b, i) => {
-      b.classList.toggle("sel", i === this.style);
-      b.classList.toggle("best", i === best);
-      b.querySelector("i").textContent = v[i] >= .9 ? "●●●" : v[i] >= .6 ? "●●○" : "●○○";
-    });
-  }
-
-  info(t) {
-    const rc = this.roomCode ? ` [Oda #${this.roomCode}]` : "";
-    const txt = t + rc + (this.pogs.length ? "  ·  Ortada: " + this.pogs.length + " taso" : "");
-    const el = $("#info");
-    if (el && el.textContent !== txt) el.textContent = txt;
-  }
-
-  hud(scoreOnlyIdx = -1) {
-    if (scoreOnlyIdx >= 0) {
-      const sp = $("#ps" + scoreOnlyIdx);
-      const p = this.players[scoreOnlyIdx];
-      if (sp && p) {
-        sp.textContent = "★ " + p.score;
-        return;
-      }
-    }
-    const key = this.players.map((p, i) => `${sanitize(p.name)}:${p.ai ? 1 : 0}:${p.color}`).join("|");
-    const hudEl = $("#hud");
-    if (key !== this._lastHudKey) {
-      this._lastHudKey = key;
-      hudEl.innerHTML = this.players.map((p, i) =>
-        `<div class="chip ${i === this.turn && this.phase !== "over" ? "on" : ""}" id="pc${i}" style="--c:${p.color}"><b>${sanitize(p.name)}${p.ai ? " 🤖" : ""}</b><span id="ps${i}">★ ${p.score}</span></div>`
-      ).join("");
-    } else {
-      for (let i = 0; i < this.players.length; i++) {
-        const ch = $("#pc" + i);
-        const sp = $("#ps" + i);
-        if (ch) ch.classList.toggle("on", i === this.turn && this.phase !== "over");
-        if (sp) sp.textContent = "★ " + this.players[i].score;
-      }
-    }
-  }
-
-  chipPos(i) {
-    const el = $("#pc" + i);
-    if (!el) return { x: this.r.CX, y: 20 };
-    const a = el.getBoundingClientRect(), b = $("#cv").getBoundingClientRect();
-    return { x: a.left + a.width / 2 - b.left, y: a.top + a.height / 2 - b.top };
-  }
-
-  clearTimers() {
-    if (this.aiTimer) { clearTimeout(this.aiTimer); this.aiTimer = null; }
-    if (this.waitResultTimer) { clearTimeout(this.waitResultTimer); this.waitResultTimer = null; }
-    if (this.tossCdTimer) { clearInterval(this.tossCdTimer); this.tossCdTimer = null; }
-    if (this.lobbyTimer) { clearInterval(this.lobbyTimer); this.lobbyTimer = null; }
-  }
-
-  menu() {
-    this.clearTimers();
-    this.inLobby = false;
-    this.myReady = false;
-    this.matchmaking.active = false;
-    this.phase = "setup";
-    const o = $("#ov");
-    o.style.display = "flex";
-    Inv.load();
-    Wallet.load();
-    try { this.names = JSON.parse(localStorage.getItem("tasomon_names") || "[]"); } catch (e) { this.names = []; }
-    if (!Array.isArray(this.names)) this.names = [];
-    this.names = this.names.map(sanitize);
-
-    if (!this.names[0]) {
-      o.innerHTML = `<div class="box">
-        ${logoSVG()}<div class="slogan">Tasolarını kap gel!</div>
-        <h3>Hoş Geldin!</h3>
-        <p>Oyuna başlamak için oyuncu adını gir (otomatik kaydedilir):</p>
-        <input id="reqName" class="nmi" maxlength="12" placeholder="Adını yaz…" autofocus>
-        <div id="reqErr" style="color:#ff4d4d;font-size:12px;margin-top:6px;min-height:16px"></div>
-        <button class="go" id="reqSave">✔ Kaydet ve Devam Et</button>
-      </div>`;
-      const submitName = () => {
-        const v = sanitize($("#reqName").value.trim());
-        if (!v) { $("#reqErr").textContent = "Lütfen devam etmek için bir isim gir!"; $("#reqName").focus(); return; }
-        this.names[0] = v;
-        try { localStorage.setItem("tasomon_names", JSON.stringify(this.names)); } catch (e) {}
-        this.audio.init();
-        this.renderOnlineBar();
-        this.broadcastState();
-        if (this.pendingRoomCode) {
-          const code = this.pendingRoomCode;
-          this.pendingRoomCode = null;
-          this.enterLobby(code);
-        } else {
-          this.menu();
-        }
-      };
-      $("#reqSave").onclick = submitName;
-      $("#reqName").onkeydown = e => { if (e.key === "Enter") submitName(); };
-      return;
-    }
-
-    o.innerHTML = `<div class="box">
-      ${logoSVG()}<div class="slogan">Tasolarını kap gel!</div>
-      <div><span class="wallet-pill">💰 Bakiye: ${Wallet.bal} TL</span></div>
-      <p>Oyuncu adın (zorunlu)</p>
-      <input id="nmi" class="nmi" maxlength="12" placeholder="Oyuncu adı" value="${this.names[0] || ""}">
-      <button class="go" id="b1">▶ Oyuna Başla</button>
-      <button class="go shop" id="b_shop">🛒 Bakkal (Cips 50 TL)</button>
-      <button class="go ad" id="b_ad">🎬 Reklam İzle (+50 TL Harçlık)</button>
-      <button class="go alt" id="b_online">🌐 Online / Özel Oda</button>
-      <button class="go alt" id="b2">🎴 Tasolarım</button>
-      <button class="go alt" id="b3">📖 Katalog (${CHARS.length})</button>
-      <div style="margin-top:10px;font-size:11px;opacity:.75">Görsel levha yüklü: ${spriteLoader.loadedSheetsCount()}/7</div>
-    </div>`;
-
-    const sv = () => {
-      const v = sanitize($("#nmi").value.trim());
-      if (!v) { $("#nmi").focus(); return false; }
-      this.names[0] = v;
-      try { localStorage.setItem("tasomon_names", JSON.stringify(this.names)); } catch (e) {}
-      this.renderOnlineBar();
-      this.broadcastState();
-      return true;
-    };
-    $("#nmi").onchange = sv;
-    $("#b1").onclick = () => { if (!sv()) return; this.audio.init(); this.roomCode = null; this.setup(); };
-    $("#b_shop").onclick = () => { if (!sv()) return; this.audio.init(); this.standaloneShop(); };
-    $("#b_ad").onclick = () => { this.audio.init(); AdManager.showRewarded(this, () => { this.audio.win(); this.menu(); }); };
-    $("#b2").onclick = () => { if (!sv()) return; this.album(false); };
-    $("#b3").onclick = () => { if (!sv()) return; this.album(true); };
-    $("#b_online").onclick = () => { if (!sv()) return; this.onlineMenu(); };
-  }
-
-  standaloneShop() {
-    const o = $("#ov");
-    o.style.display = "flex";
-    o.innerHTML = `<div class="box wide">
-      <h3>🛒 Bakkal Amca</h3>
-      <div><span class="wallet-pill" id="w-bal">💰 Bakiye: ${Wallet.bal} TL</span></div>
-      <p id="bk">Her cips paketi <b>50 TL</b> · ✨ Paketlerden <b>Efsanevi, Nadir</b> ve <b>Gelişmiş (#001-#064)</b> tasolar da çıkar!</p>
-      <button class="go ad" id="btnAdShop" style="margin:6px 0">🎬 Reklam İzle (+50 TL Harçlık)</button>
-      <div id="rv"></div>
-      ${bakkalSVG()}
-      <button class="go alt" id="bkShop">← Menü</button>
-    </div>`;
-    $("#bkShop").onclick = () => this.menu();
-    $("#btnAdShop").onclick = () => {
-      this.audio.init();
-      AdManager.showRewarded(this, () => {
-        this.audio.win();
-        const w = $("#w-bal"); if (w) w.textContent = `💰 Bakiye: ${Wallet.bal} TL`;
-        const bk = $("#bk"); if (bk) bk.textContent = "✅ +50 TL eklendi! İstediğin cips paketini açabilirsin.";
-      });
-    };
-    o.querySelector("svg").onclick = e => {
-      const g = e.target.closest("[data-c]");
-      if (!g || g.classList.contains("shaking")) return;
-      if (Wallet.bal < 50) {
-        $("#bk").innerHTML = `⚠️ Bakiye yetersiz! Paket açmak için <b>50 TL</b> gerekli.`;
-        return;
-      }
-      Wallet.spend(50);
-      const w = $("#w-bal"); if (w) w.textContent = `💰 Bakiye: ${Wallet.bal} TL`;
-      this.audio.init(); this.audio.rip();
-      g.classList.add("shaking");
-      setTimeout(() => {
-        g.classList.remove("shaking");
-        const ch = +g.dataset.c, ty = PK.find(q => q[3] === ch)[4];
-        const rolled = rollChipTaso(ty, ch, true);
-        const ar = rolled.art;
-        const it = { art: ar, rar: CHARS[ar].r };
-        Inv.add(ar + 1);
-        const tagHtml = rolled.tag ? `<div style="color:#ffd23f;font-weight:900;font-size:12px;margin-bottom:2px">${rolled.tag}</div>` : "";
-        $("#rv").innerHTML = `<canvas width="128" height="128"></canvas>${tagHtml}<div><b>${CHARS[it.art].no} ${CHARS[it.art].n}</b> (${RAR[it.rar].n}) Tasolarım koleksiyonuna eklendi!</div>`;
-        drawPog($("#rv canvas").getContext("2d"), 64, 64, 58, { ...it, owner: 0, face: "art", sy: 1, t: 1 });
-        this.audio.win();
-      }, 450);
-    };
-  }
-
-  initCalibrationUI() {
-    const btn = $("#cal-btn"), drawer = $("#cal-drawer"), close = $("#cal-close");
-    const sel = $("#cal-sheet"), cxIn = $("#cal-cx"), cyIn = $("#cal-cy"), zmIn = $("#cal-zm");
-    const cxV = $("#cal-cx-v"), cyV = $("#cal-cy-v"), zmV = $("#cal-zm-v");
-    const copyBtn = $("#cal-copy"), resetBtn = $("#cal-reset");
-    if (!btn || !drawer) return;
-
-    const syncSliders = () => {
-      const k = sel.value;
-      if (k === "all") {
-        cxIn.value = spriteLoader.globalOffset.cxOffset;
-        cyIn.value = spriteLoader.globalOffset.cyOffset;
-        zmIn.value = spriteLoader.globalOffset.zoomMul;
-      } else {
-        const cfg = spriteLoader.SHEET_LAYOUT[k];
-        cxIn.value = cfg.cxOffset || 0;
-        cyIn.value = cfg.cyOffset || 0;
-        zmIn.value = cfg.zoom || 1.15;
-      }
-      cxV.textContent = Number(cxIn.value).toFixed(3);
-      cyV.textContent = Number(cyIn.value).toFixed(3);
-      zmV.textContent = Number(zmIn.value).toFixed(2);
-    };
-
-    const applySliders = () => {
-      const k = sel.value;
-      const cx = parseFloat(cxIn.value);
-      const cy = parseFloat(cyIn.value);
-      const zm = parseFloat(zmIn.value);
-      cxV.textContent = cx.toFixed(3);
-      cyV.textContent = cy.toFixed(3);
-      zmV.textContent = zm.toFixed(2);
-      if (k === "all") {
-        spriteLoader.globalOffset.cxOffset = cx;
-        spriteLoader.globalOffset.cyOffset = cy;
-        spriteLoader.globalOffset.zoomMul = zm;
-      } else {
-        const cfg = spriteLoader.SHEET_LAYOUT[k];
-        cfg.cxOffset = cx;
-        cfg.cyOffset = cy;
-        cfg.zoom = zm;
-      }
-      spriteLoader.saveCalibration();
-    };
-
-    btn.onclick = () => { drawer.classList.toggle("open"); syncSliders(); };
-    close.onclick = () => drawer.classList.remove("open");
-    sel.onchange = syncSliders;
-    cxIn.oninput = applySliders;
-    cyIn.oninput = applySliders;
-    zmIn.oninput = applySliders;
-    copyBtn.onclick = () => {
-      const json = JSON.stringify({
-        SHEET_LAYOUT: spriteLoader.SHEET_LAYOUT,
-        globalOffset: spriteLoader.globalOffset
-      }, null, 2);
-      copyTextSafe(json, copyBtn);
-    };
-    resetBtn.onclick = () => {
-      spriteLoader.resetCalibration();
-      syncSliders();
-    };
-  }
-
-  onlineMenu() {
-    this.inLobby = false; this.myReady = false; this.matchmaking.active = false;
-    const o = $("#ov"); o.style.display = "flex";
-    const genCode = () => String(1000 + Math.floor(Math.random() * 9000));
-    const autoCode = genCode();
-    const cap = this.matchmaking.capacity || 2;
-    o.innerHTML = `<div class="box">
-      <h2>🌐 Online / Özel Oda</h2>
-      <p>Oyuncu sayısı (2, 3 veya 4):</p>
-      <div class="g" id="mmCap">
-        ${[2, 3, 4].map(n => `<button class="o ${cap === n ? "sel" : ""}" data-cap="${n}">${n} Kişi</button>`).join("")}
-      </div>
-      <button class="go spec" id="btnQuickMatch">⚡ Rastgele Eşleş (Hızlı Maç)</button>
-      <p style="margin-top:14px">Özel oda kodu (4 hane):</p>
-      <div style="display:flex;gap:6px;align-items:center;margin:8px 0">
-        <input id="customCode" class="nmi" maxlength="4" value="${autoCode}" placeholder="Örn: 4829" inputmode="numeric" style="font-size:20px;font-weight:900;letter-spacing:4px">
-        <button class="o" id="rndCode" style="flex:0 0 auto;padding:10px 12px">🎲</button>
-      </div>
-      <button class="go" id="mkRoom">➕ Bu Kodla Oda Kur</button>
-      <button class="go wa" id="waQuick" style="margin-top:8px">📲 Kodu ve Linki WhatsApp'tan Gönder</button>
-      <p style="margin-top:12px">veya arkadaşının koduna katıl:</p>
-      <input id="rmCode" class="nmi" maxlength="4" placeholder="Arkadaşının 4 haneli kodu" inputmode="numeric">
-      <button class="go alt" id="jnRoom">🚪 Odaya Katıl</button>
-      <button class="go alt" id="bkRoom" style="margin-top:12px">← Menü</button>
-    </div>`;
-    $("#mmCap").onclick = e => {
-      const b = e.target.closest("button"); if (!b) return;
-      this.matchmaking.capacity = +b.dataset.cap;
-      o.querySelectorAll("#mmCap button").forEach(x => x.classList.remove("sel"));
-      b.classList.add("sel");
-    };
-    $("#btnQuickMatch").onclick = () => { this.audio.init(); this.startMatchmaking(); };
-    $("#rndCode").onclick = () => { $("#customCode").value = genCode(); };
-    $("#waQuick").onclick = () => {
-      const v = $("#customCode").value.replace(/\D/g, "").slice(0, 4) || autoCode;
-      shareWhatsApp(v, this.names[0] || "Oyuncu 1");
-    };
-    $("#mkRoom").onclick = () => {
-      const v = $("#customCode").value.replace(/\D/g, "").slice(0, 4);
-      if (v.length !== 4) { $("#customCode").focus(); return; }
-      this.audio.init(); this.enterLobby(v);
-    };
-    $("#jnRoom").onclick = () => {
-      const v = $("#rmCode").value.replace(/\D/g, "").slice(0, 4);
-      if (v.length !== 4) { $("#rmCode").placeholder = "4 hane gir!"; return; }
-      this.audio.init(); this.enterLobby(v);
-    };
-    $("#bkRoom").onclick = () => this.menu();
-  }
-
-  startMatchmaking() {
-    this.matchmaking.active = true;
-    this.matchmaking.startTime = Date.now();
-    if (this.matchmaking.timer) clearInterval(this.matchmaking.timer);
-    this.broadcastState();
-    this.renderMatchmakingWait();
-    this.handleMatchmakingCheck();
-    this.matchmaking.timer = setInterval(() => {
-      if (!this.matchmaking.active) { clearInterval(this.matchmaking.timer); this.matchmaking.timer = null; return; }
-      const elapsed = Math.floor((Date.now() - this.matchmaking.startTime) / 1000);
-      if (elapsed >= 10) {
-        clearInterval(this.matchmaking.timer); this.matchmaking.timer = null;
-        this.startMatchmakingWithAI();
-      } else {
-        this.renderMatchmakingWait();
-      }
-    }, 1000);
-  }
-
-  startMatchmakingWithAI() {
-    this.matchmaking.active = false;
-    this.roomCode = null; this.inLobby = false; this.myReady = false;
-    this.matchMode = "bot";
-    const cap = this.matchmaking.capacity || 2;
-    this.cfg.n = cap;
-    this.cfg.ai = 1;
-    this.cfg.ground = Math.floor(Math.random() * GROUNDS.length);
-    this.names[0] = this.names[0] || "Oyuncu 1";
-    this.begin();
-  }
-
-  renderMatchmakingWait() {
-    const cap = this.matchmaking.capacity || 2;
-    const now = Date.now();
-    const elapsed = this.matchmaking.startTime ? Math.floor((now - this.matchmaking.startTime) / 1000) : 0;
-    const remain = Math.max(0, 10 - elapsed);
-    let found = 1;
-    for (const [id, p] of this.onlinePeers.entries()) {
-      if (id === this.peerId) continue;
-      if (p.seeking && (p.capacity || 2) === cap && (now - (p.ts || 0) < 15000)) found++;
-    }
-    const o = $("#ov"); o.style.display = "flex";
-    o.innerHTML = `<div class="box">
-      <div class="room-badge">HIZLI EŞLEŞME (${cap} KİŞİ)</div>
-      <h2>🔍 Oyuncu Aranıyor…</h2>
-      <div class="lobby-status">Bulunan oyuncu: <b>${found} / ${cap}</b><br><b>${remain} sn</b> içinde rakip bulunmazsa Bot ile maç başlayacak.<br><small>(Bot maçında taso kazanılmaz/kaybedilmez)</small></div>
-      <button class="go alt" id="btnCancelMm" style="margin-top:14px">✕ İptal Et</button>
-    </div>`;
-    $("#btnCancelMm").onclick = () => {
-      this.matchmaking.active = false;
-      if (this.matchmaking.timer) { clearInterval(this.matchmaking.timer); this.matchmaking.timer = null; }
-      this.broadcastState();
-      this.onlineMenu();
-    };
-  }
-
-  handleMatchmakingCheck() {
-    if (!this.matchmaking.active) return;
-    const cap = this.matchmaking.capacity || 2;
-    const now = Date.now();
-    const candidates = [];
-    for (const [id, p] of this.onlinePeers.entries()) {
-      if (id === this.peerId) continue;
-      if (p.seeking && (p.capacity || 2) === cap && (now - (p.ts || 0) < 15000)) {
-        candidates.push({ id, name: p.name || "Oyuncu" });
-      }
-    }
-    const pool = [{ id: this.peerId, name: this.names[0] || "Oyuncu 1" }, ...candidates].sort((a, b) => a.id.localeCompare(b.id));
-    if (pool.length >= cap) {
-      if (this.matchmaking.timer) { clearInterval(this.matchmaking.timer); this.matchmaking.timer = null; }
-      const group = pool.slice(0, cap);
-      const leader = group[0];
-      if (leader.id === this.peerId) {
-        const code = String(1000 + Math.floor(Math.random() * 9000));
-        const groundId = Math.floor(Math.random() * GROUNDS.length);
-        const names = group.map(g => sanitize(g.name));
-        const seatIds = group.map(g => g.id);
-        this.matchmaking.active = false;
-        group.forEach(g => {
-          if (g.id === this.peerId) return;
-          const inv = { type: "mm_invite", from: this.peerId, target: g.id, roomCode: code, players: names, seatIds, groundId };
-          this.bc && this.bc.postMessage(inv);
-          if (MqttRelay.ready) MqttRelay.publishOnline(inv);
-        });
-        this.roomCode = code; this.inLobby = false; this.myReady = false; this.matchMode = "online_room";
-        this.roomSeatIds = seatIds;
-        this.cfg.n = cap; this.cfg.ai = 0; this.cfg.ground = groundId; this.names = names;
-        this.attachCloudRoom(code);
-        CloudSync.startRoom(code, names, { groundId, seatIds });
-        this.begin();
-      }
-    } else {
-      this.renderMatchmakingWait();
-    }
-  }
-
-  acceptMatchInvite(code, players, groundId, seatIds) {
-    if (!this.matchmaking.active) return;
-    this.matchmaking.active = false;
-    this.roomCode = code; this.inLobby = false; this.myReady = false; this.matchMode = "online_room";
-    const cap = Math.max(2, Math.min(4, (players && players.length) || this.matchmaking.capacity || 2));
-    this.cfg.n = cap; this.cfg.ai = 0;
-    if (typeof groundId === "number") this.cfg.ground = groundId;
-    if (Array.isArray(players) && players.length >= 2) this.names = players.map(sanitize);
-    if (Array.isArray(seatIds) && seatIds.length >= 2) this.roomSeatIds = seatIds.slice();
-    this.attachCloudRoom(code);
-    this.broadcastState();
-    this.begin();
-  }
-
-  enterLobby(code) {
-    this.roomCode = code; this.inLobby = true; this.myReady = false; this.roomMembers = [];
-    this.cfg.ai = 0;
-    this.attachCloudRoom(code);
-    this.broadcastState();
-    this.renderLobby();
-  }
-
-  renderLobby() {
-    if (!this.inLobby) return;
-    const list = this.getRoomPlayers();
-    const readyList = list.filter(p => p.ready);
-    const allReady = list.length >= 2 && list.every(p => p.ready);
-
-    // En az 2 kişi odadaysa 20 saniyelik otomatik başlatma geri sayımı
-    if (list.length >= 2 && !allReady) {
-      if (!this.lobbyTimer) {
-        this.lobbyCountdown = 20;
-        this.lobbyTimer = setInterval(() => {
-          if (!this.inLobby) { clearInterval(this.lobbyTimer); this.lobbyTimer = null; return; }
-          this.lobbyCountdown--;
-          const el = $("#lobby-cd");
-          if (el) el.textContent = this.lobbyCountdown;
-          if (this.lobbyCountdown <= 0) {
-            clearInterval(this.lobbyTimer); this.lobbyTimer = null;
-            const curList = this.getRoomPlayers();
-            const curReady = curList.filter(p => p.ready);
-            const startGroup = curReady.length >= 2 ? curReady : curList;
-            if (startGroup.length >= 2) {
-              const names = startGroup.map(p => sanitize(p.name));
-              const groundId = Math.floor(Math.random() * GROUNDS.length);
-              this.bc && this.bc.postMessage({ type: "start_room", from: this.peerId, room: this.roomCode, players: names, groundId });
-              if (MqttRelay.ready) {
-                MqttRelay.publishRoom(this.roomCode, { type: "start_room", from: this.peerId, room: this.roomCode, players: names, groundId });
-              }
-              CloudSync.startRoom(this.roomCode, names, { groundId });
-              this.startRoomMatch(names, groundId);
-            }
-          }
-        }, 1000);
-      }
-    } else if (this.lobbyTimer && (list.length < 2 || allReady)) {
-      clearInterval(this.lobbyTimer); this.lobbyTimer = null;
-    }
-
-    const cdHtml = (list.length >= 2 && !allReady)
-      ? `<br>⏱️ Otomatik başlama: <b id="lobby-cd">${this.lobbyCountdown || 20}</b> sn` : "";
-    const statusMsg = list.length < 2
-      ? "⏳ En az 2 oyuncu gerekli. WhatsApp'tan kodu/linki gönder…"
-      : (allReady ? "🚀 Herkes hazır! Oyun başlıyor…" : `✅ ${readyList.length}/${list.length} oyuncu hazır.${cdHtml}`);
-
-    const o = $("#ov"); o.style.display = "flex";
-    o.innerHTML = `<div class="box">
-      <div class="room-badge">ODA #${this.roomCode}</div>
-      <h2>Bekleme Odası</h2>
-      <p>Aynı kodu giren herkes burada buluşur. Herkes <b>Başla (Hazırım)</b> deyince oyun başlar.</p>
-      <div class="wa-row">
-        <button class="go wa" id="btnWa">📲 WhatsApp Davet</button>
-        <button class="go alt" id="btnCopy">📋 Kodu Kopyala</button>
-      </div>
-      <div style="margin:10px 0">
-        ${list.map(p => `<div class="rk" style="border-left:5px solid ${p.me ? "#ffd23f" : "#3da5ff"}">
-          <span><b>${sanitize(p.name)}</b>${p.me ? " (Sen)" : ""}</span>
-          <span>${p.ready ? "✅ Hazır" : "⏳ Bekleniyor"}</span>
-        </div>`).join("")}
-      </div>
-      <div class="lobby-status">${statusMsg}</div>
-      <button class="go ${this.myReady ? "alt" : ""}" id="btnReady">${this.myReady ? "↩ Hazır İptal" : "▶ Başla (Hazırım)"}</button>
-      <button class="go" id="btnLeave" style="margin-top:8px;background:#3a5a4a;color:#fff">← Odadan Çık</button>
-    </div>`;
-
-    $("#btnWa").onclick = () => shareWhatsApp(this.roomCode, this.names[0] || "Oyuncu 1");
-    $("#btnCopy").onclick = () => copyTextSafe(`TASÓMON Oda Kodu: ${this.roomCode}\n${getRoomShareUrl(this.roomCode)}`, $("#btnCopy"));
-    $("#btnReady").onclick = () => {
-      this.audio.init();
-      this.myReady = !this.myReady;
-      this.broadcastState();
-      this.renderLobby();
-      this.checkLobbyStart();
-    };
-    $("#btnLeave").onclick = () => {
-      const oldCode = this.roomCode;
-      this.inLobby = false; this.myReady = false; this.roomCode = null; this.roomMembers = [];
-      if (this.lobbyTimer) { clearInterval(this.lobbyTimer); this.lobbyTimer = null; }
-      if (this.unsubMeta) { this.unsubMeta(); this.unsubMeta = null; }
-      CloudSync.leaveRoom(oldCode, this.peerId);
-      this.broadcastState(); this.onlineMenu();
-    };
-    if (allReady) this.checkLobbyStart();
-  }
-
-  checkLobbyStart() {
-    const list = this.getRoomPlayers();
-    if (list.length >= 2 && list.every(p => p.ready)) {
-      if (this.lobbyTimer) { clearInterval(this.lobbyTimer); this.lobbyTimer = null; }
-      const names = list.map(p => sanitize(p.name));
-      const groundId = Math.floor(Math.random() * GROUNDS.length);
-      this.bc && this.bc.postMessage({ type: "start_room", from: this.peerId, room: this.roomCode, players: names, groundId });
-      if (MqttRelay.ready) {
-        MqttRelay.publishRoom(this.roomCode, { type: "start_room", from: this.peerId, room: this.roomCode, players: names, groundId });
-      }
-      CloudSync.startRoom(this.roomCode, names, { groundId });
-      this.startRoomMatch(names, groundId);
-    }
-  }
-
-  startRoomMatch(names, groundId) {
-    if (!this.inLobby) return;
-    this.inLobby = false; this.myReady = false;
-    if (this.lobbyTimer) { clearInterval(this.lobbyTimer); this.lobbyTimer = null; }
-    if (this.unsubMeta) { this.unsubMeta(); this.unsubMeta = null; }
-    const roomList = this.getRoomPlayers();
-    this.roomSeatIds = roomList.map(p => p.id);
-    const orderedNames = roomList.length >= 2 ? roomList.map(p => sanitize(p.name)) : names.slice();
-    this.cfg.n = Math.max(2, Math.min(4, orderedNames.length));
-    this.cfg.ai = 0;
-    if (typeof groundId === "number") this.cfg.ground = groundId;
-    this.names = orderedNames;
-    this.matchMode = "online_room";
-    this.begin();
-  }
-
-  album(all) {
-    const o = $("#ov"), tot = Inv.total(), own = CHARS.filter(c => Inv.d[c.id] > 0).length;
-    const L = all ? CHARS : CHARS.filter(c => Inv.d[c.id] > 0 || Inv.lost[c.id] > 0);
-    o.innerHTML = `<div class="box wide">
-      <h3>${all ? `📖 Katalog ${own}/${CHARS.length}` : `🎴 Tasolarım · ${tot} taso, ${own} çeşit`}</h3>
-      <button class="go alt" id="bk" style="margin:0 0 8px">← Menü</button>
-      <div class="grid">${L.map(c => {
-        const n = Inv.d[c.id] || 0;
-        const isLost = !n && !!Inv.lost[c.id];
-        const cls = isLost ? "lost" : (n ? "" : "dim");
-        return `<div class="cell ${cls}">
-          ${isLost ? '<span class="bd-lost">Kaybedildi</span>' : ''}
-          <canvas width="112" height="112" data-i="${c.id - 1}"></canvas>
-          ${n > 1 ? `<b class="bd">+${n}</b>` : ""}
-          <small>${c.no} ${c.n}<br>${c.ic} ${c.tur}</small>
-        </div>`;
-      }).join("")}</div>
-    </div>`;
-    o.querySelectorAll("canvas").forEach((cv, k) => {
-      const i = +cv.dataset.i;
-      drawPog(cv.getContext("2d"), 56, 56, 52, { art: i, rar: CHARS[i].r, owner: 0, face: "art", sy: 1, t: k });
-    });
-    $("#bk").onclick = () => this.menu();
-  }
-
-  effs() {
-    const r = this.r, c = PhysicsAnalyzer.cat(this.pogs, r.CX, r.CY, r.R);
-    return [0, 1, 2].map(i => MATRIX[c][i] * GROUNDS[this.cfg.ground].m[i]);
-  }
-
-  setup() {
-    this.phase = "setup";
-    const o = $("#ov"); o.style.display = "flex";
-    const grp = (k, l, v) => `<p>${l}</p><div class="g" data-k="${k}">${v.map(([a, t]) => `<button class="o ${this.cfg[k] == a ? "sel" : ""}" data-v="${a}">${t}</button>`).join("")}</div>`;
-    o.innerHTML = `<div class="box">
-      <h2>Oyun Ayarları</h2>
-      <p>Oyuncu adı</p>
-      <div id="nm"></div>
-      ${grp("n", "Oyuncu sayısı", [[2, "2"], [3, "3"], [4, "4"]])}
-      ${grp("ai", "Rakipler", [[1, "Yapay zeka (Bot)"], [0, "Aynı cihaz"]])}
-      ${grp("ground", "Zemin", GROUNDS.map(g => [g.id, g.ic + " " + g.n]))}
-      <div id="gd" style="font-size:12px;margin-top:6px"></div>
-      ${grp("stake", "Ortaya koyulan taso (kişi başı)", [[1, "1"], [2, "2"], [3, "3"]])}
-      <button class="go" id="go">BAŞLA</button>
-      <button class="go alt" id="bk0">← Menü</button>
-    </div>`;
-    $("#bk0").onclick = () => { this.readNames(); this.menu(); };
-    const nm = () => {
-      const c = this.cfg, k = c.ai ? 1 : c.n;
-      $("#nm").innerHTML = Array.from({ length: k }, (_, i) => `<input maxlength="12" placeholder="Oyuncu ${i + 1}" value="${this.names[i] || ""}" data-i="${i}">`).join("");
-      $("#gd").textContent = GROUNDS[c.ground].n + ": " + GROUNDS[c.ground].d;
-    };
-    nm();
-    o.querySelectorAll(".g").forEach(g => g.onclick = e => {
-      const b = e.target.closest("button"); if (!b) return;
-      g.querySelectorAll("button").forEach(x => x.classList.remove("sel"));
-      b.classList.add("sel");
-      this.readNames(); this.cfg[g.dataset.k] = +b.dataset.v; nm();
-    });
-    $("#go").onclick = () => {
-      this.audio.init(); this.readNames();
-      try { localStorage.setItem("tasomon_names", JSON.stringify(this.names)); } catch (e) {}
-      this.matchMode = this.cfg.ai ? "bot" : "local";
-      this.begin();
-    };
-  }
-
-  readNames() {
-    document.querySelectorAll("#nm input").forEach(i => {
-      this.names[+i.dataset.i] = sanitize(i.value.trim());
-    });
-  }
-
-  begin() {
-    this.clearTimers();
-    const c = this.cfg, nm = this.names;
-    this.pogs = [];
-    this.players = Array.from({ length: c.n }, (_, i) => {
-      const ai = i > 0 && !!c.ai;
-      const rName = ai ? "Bot " + i : (nm[i] || "Oyuncu " + (i + 1));
-      return { name: rName, ai, color: PCOL[i], coll: [], picks: [], score: 0, count: 0 };
-    });
-    this.turn = 0;
-    this.r.ground = c.ground; this.r.resize(); this.phys.ground = GROUNDS[c.ground];
-    this.hud();
-
-    if (this.roomCode) {
-      this.players.forEach((p, i) => {
-        if (i === this.getMyPlayerIdx()) {
-          p.coll = Inv.list();
-          if (p.coll.length < 6) p.coll.push(...newColl(6 - p.coll.length));
-        } else {
-          p.coll = newColl(6);
-        }
-      });
-      this.myPlayerIdx = this.getMyPlayerIdx();
-      this.turnOrder = Array.from({ length: this.players.length }, (_, i) => i);
-      this.onlinePicksMap = {};
-      this.coinTossState = {
-        flips: {},
-        countdown: 3,
-        readyToToss: false,
-        justFlippedIdx: null,
-        resolving: false
-      };
-      this.startCoinTossCountdown();
-    } else {
-      this.shop(0);
-    }
-  }
-
-  /* ---------- 3-2-1 Geri Sayımlı Sıralama Atışı ---------- */
-  renderCoinFaces(idPrefix, artIdx, rarIdx, ownerIdx) {
-    const fc = $("#" + idPrefix + "_f"), bc = $("#" + idPrefix + "_b");
-    if (fc) drawPog(fc.getContext("2d"), 46, 46, 42, { art: artIdx, rar: rarIdx, owner: ownerIdx, face: "art", sy: 1, t: 1 });
-    if (bc) drawPog(bc.getContext("2d"), 46, 46, 42, { art: artIdx, rar: rarIdx, owner: ownerIdx, face: "back", sy: 1, t: 1 });
-  }
-
-  startCoinTossCountdown() {
-    if (this.tossCdTimer) { clearInterval(this.tossCdTimer); this.tossCdTimer = null; }
-    const s = this.coinTossState;
-    s.countdown = 3; s.readyToToss = false;
-    this.startCoinToss();
-    this.tossCdTimer = setInterval(() => {
-      if (this.phase !== "toss") { clearInterval(this.tossCdTimer); this.tossCdTimer = null; return; }
-      s.countdown--;
-      if (s.countdown > 0) {
-        this.audio.tick();
-        const btn = $("#btnToss");
-        if (btn) btn.textContent = `⏳ Hazırlan… ${s.countdown}`;
-      } else {
-        clearInterval(this.tossCdTimer); this.tossCdTimer = null;
-        s.readyToToss = true;
-        this.audio.win();
-        const msg = $("#toss-msg");
-        if (msg) msg.textContent = "🚀 BAŞLA! Hızlıca bas ve Ön Yüz döndür!";
-        const btn = $("#btnToss");
-        if (btn && !s.flips[this.myPlayerIdx]) {
-          btn.disabled = false;
-          btn.textContent = "🎯 TASOYU AT!";
-        }
-      }
-    }, 850);
-  }
-
-  getTossOrder() {
-    const s = this.coinTossState;
-    const entries = Object.entries(s.flips).map(([idx, f]) => ({ idx: +idx, val: f.val, ts: f.ts }));
-    const fronts = entries.filter(e => e.val === 1).sort((a, b) => a.ts - b.ts);
-    const backs = entries.filter(e => e.val === 0).sort((a, b) => a.ts - b.ts);
-    return [...fronts, ...backs].map(e => e.idx);
-  }
-
-  startCoinToss() {
-    this.phase = "toss";
-    const o = $("#ov"); o.style.display = "flex";
-    const s = this.coinTossState;
-    const myFlip = s.flips[this.myPlayerIdx];
-    const ordered = this.getTossOrder();
-    const rankMap = {};
-    ordered.forEach((idx, r) => { rankMap[idx] = r + 1; });
-
-    const slotsHTML = this.players.map((p, i) => {
-      const f = s.flips[i];
-      const spin = s.justFlippedIdx === i;
-      const endRot = f && f.val === 0 ? "1260deg" : "1080deg";
-      const staticRot = f && f.val === 0 ? "rotateY(180deg)" : "rotateY(0deg)";
-      const fTxt = !f ? "Bekliyor…" : (f.val === 1 ? "✅ ÖN YÜZ" : "❌ ARKA");
-      const rk = rankMap[i] ? `<span style="color:#ffd23f;font-size:11px;font-weight:900">${rankMap[i]}. Sıra</span>` : "";
-      return `<div class="toss-slot">
-        <small><b>${sanitize(p.name)}${i === this.myPlayerIdx ? " (Sen)" : ""}</b></small>
-        ${rk}
-        <div class="toss-coin-wrap">
-          <div class="toss-coin ${spin ? "spinning" : ""}" style="--end-rot:${endRot};${!spin ? `transform:${staticRot}` : ""}">
-            <div class="toss-face toss-front"><canvas id="tc_${i}_f" width="92" height="92" style="width:100%;height:100%"></canvas></div>
-            <div class="toss-face toss-back"><canvas id="tc_${i}_b" width="92" height="92" style="width:100%;height:100%"></canvas></div>
-          </div>
-        </div>
-        <b style="font-size:11px">${fTxt}</b>
-      </div>`;
-    }).join("");
-
-    const btnTxt = myFlip ? "✅ Attın (Diğerleri bekleniyor…)" : (s.readyToToss ? "🎯 TASOYU AT!" : `⏳ Hazırlan… ${s.countdown}`);
-    const msgTxt = myFlip
-      ? `Atışın kaydedildi! (${Object.keys(s.flips).length}/${this.players.length} oyuncu attı)`
-      : (s.readyToToss ? "🚀 BAŞLA! Hızlıca bas ve Ön Yüz döndür!" : "3 - 2 - 1 deyince herkes aynı anda bassın!");
-
-    o.innerHTML = `<div class="box wide">
-      <div class="room-badge">ODA #${this.roomCode} · ${GROUNDS[this.cfg.ground].ic} ${GROUNDS[this.cfg.ground].n}</div>
-      <h2>🪙 Başlangıç Sıralama Atışı</h2>
-      <p><b>3-2-1</b> deyince herkes bassın! <b>Ön Yüz</b> döndürenler hız sırasına göre önce başlar.</p>
-      <div class="toss-arena" style="flex-wrap:wrap">${slotsHTML}</div>
-      <div id="toss-msg" class="lobby-status" style="margin-bottom:10px">${msgTxt}</div>
-      <button class="go" id="btnToss" ${(!s.readyToToss || myFlip) ? "disabled" : ""}>${btnTxt}</button>
-    </div>`;
-
-    this.players.forEach((_, i) => {
-      this.renderCoinFaces(`tc_${i}`, i % CHARS.length, 2, i);
-    });
-    s.justFlippedIdx = null;
-
-    const btn = $("#btnToss");
-    if (btn) {
-      btn.onclick = () => {
-        if (!s.readyToToss || s.flips[this.myPlayerIdx]) return;
-        this.audio.init(); this.audio.land();
-        const res = Math.random() < 0.5 ? 1 : 0;
-        const ts = Date.now();
-        s.flips[this.myPlayerIdx] = { val: res, ts };
-        s.justFlippedIdx = this.myPlayerIdx;
-        MqttRelay.publishRoom(this.roomCode, {
-          type: "coin_toss", from: this.peerId, room: this.roomCode,
-          idx: this.myPlayerIdx, val: res, ts
-        });
-        this.startCoinToss();
-        this.checkCoinToss();
-      };
-    }
-  }
-
-  onRemoteCoinToss(m) {
-    if (this.phase !== "toss") return;
-    const idx = typeof m.idx === "number" ? m.idx : this.players.findIndex((_, i) => i !== this.myPlayerIdx);
-    if (idx < 0 || idx >= this.players.length) return;
-    this.coinTossState.flips[idx] = { val: m.val, ts: m.ts || Date.now() };
-    this.coinTossState.justFlippedIdx = idx;
-    this.audio.land();
-    this.startCoinToss();
-    this.checkCoinToss();
-  }
-
-  checkCoinToss() {
-    const s = this.coinTossState;
-    if (s.resolving || Object.keys(s.flips).length < this.players.length) return;
-    s.resolving = true;
-    const order = this.getTossOrder();
-    this.turnOrder = order;
-    const starterIdx = order[0];
-    this.turn = starterIdx;
-    const msg = $("#toss-msg");
-    const orderNames = order.map((idx, r) => `${r + 1}.${sanitize(this.players[idx].name)}`).join(" → ");
-    if (msg) msg.textContent = `🏆 Sıra: ${orderNames} · Taso seçimi açılıyor…`;
-    MqttRelay.publishRoom(this.roomCode, {
-      type: "toss_winner", from: this.peerId, room: this.roomCode,
-      starterIdx, turnOrder: order, seatIds: this.roomSeatIds || []
-    });
-    setTimeout(() => this.onlinePick(starterIdx), 1000);
-  }
-
-  onRemoteTossWinner(m) {
-    if (this.phase !== "toss") return;
-    if (Array.isArray(m.seatIds) && m.seatIds.length >= 2) {
-      this.roomSeatIds = m.seatIds.slice();
-      this.myPlayerIdx = this.getMyPlayerIdx();
-    }
-    if (Array.isArray(m.turnOrder) && m.turnOrder.length === this.players.length) {
-      this.turnOrder = m.turnOrder.slice();
-    }
-    this.turn = m.starterIdx;
-    const msg = $("#toss-msg");
-    const orderNames = (this.turnOrder || []).map((idx, r) => `${r + 1}.${sanitize(this.players[idx]?.name || "")}`).join(" → ");
-    if (msg) msg.textContent = `🏆 Sıra: ${orderNames} · Taso seçimi açılıyor…`;
-    setTimeout(() => this.onlinePick(m.starterIdx), 1000);
-  }
-
-  /* ---------- Zorunlu Online Taso Seçimi ---------- */
-  onlinePick(starterIdx) {
-    this.phase = "pick";
-    this.onlinePicksMap = this.onlinePicksMap || {};
-    this.pickStarterIdx = starterIdx;
-    const stake = this.cfg.stake || 2;
-    const myIdx = this.getMyPlayerIdx();
-    const me = this.players[myIdx];
-    if (!me) return;
-    if (!Array.isArray(me.coll) || !me.coll.length) me.coll = Inv.list();
-    const sel = new Set(), o = $("#ov");
-    o.style.display = "flex";
-    o.innerHTML = `<div class="box wide">
-      <div class="room-badge">ODA #${this.roomCode}</div>
-      <h3 style="color:${me.color}">${sanitize(me.name)}</h3>
-      <p id="pk"></p>
-      <div class="grid">${me.coll.map((q, k) => `<div class="cell" data-k="${k}">
-        <canvas width="112" height="112"></canvas>
-        ${q.cnt > 1 ? '<b class="bd">+' + q.cnt + '</b>' : ''}
-        <small>${CHARS[q.art].n}<br>${RAR[q.rar].n} · ${wl(CHARS[q.art].m)}</small>
-      </div>`).join("")}</div>
-      <button class="go" id="ok" disabled>Tamam</button>
-    </div>`;
-    const upd = () => {
-      $("#pk").textContent = `Ortaya koyacağın ${stake} tasoyu seç (${sel.size}/${stake})`;
-      $("#ok").disabled = sel.size !== stake;
-    };
-    o.querySelectorAll(".cell").forEach((cell, k) => {
-      drawPog(cell.querySelector("canvas").getContext("2d"), 56, 56, 52, { ...me.coll[k], owner: myIdx, face: "art", sy: 1, t: k });
-      cell.onclick = () => {
-        if (sel.has(k)) { sel.delete(k); cell.classList.remove("sel"); }
-        else if (sel.size < stake) { sel.add(k); cell.classList.add("sel"); }
-        upd();
-      };
-    });
-    upd();
-    $("#ok").onclick = () => {
-      const chosen = [...sel].map(k => ({ art: me.coll[k].art, rar: me.coll[k].rar }));
-      me.picks = [...sel];
-      this.onlinePicksMap[myIdx] = chosen;
-      MqttRelay.publishRoom(this.roomCode, {
-        type: "online_pick", from: this.peerId, room: this.roomCode,
-        idx: myIdx, chosen
-      });
-      const done = Object.keys(this.onlinePicksMap).length;
-      if (myIdx === starterIdx && done >= this.players.length) {
-        this.dealOnlineHost(starterIdx);
-      } else {
-        o.innerHTML = `<div class="box"><div class="room-badge">ODA #${this.roomCode}</div><h3>✅ Tasolar Seçildi</h3><p id="pick-wait">Diğer oyuncuların seçimi bekleniyor… (${done}/${this.players.length})</p></div>`;
-      }
-    };
-  }
-
-  onRemoteOnlinePick(m) {
-    this.onlinePicksMap = this.onlinePicksMap || {};
-    if (typeof m.idx !== "number" || !Array.isArray(m.chosen)) return;
-    this.onlinePicksMap[m.idx] = m.chosen;
-    const done = Object.keys(this.onlinePicksMap).length;
-    const w = $("#pick-wait");
-    if (w) w.textContent = `Diğer oyuncuların seçimi bekleniyor… (${done}/${this.players.length})`;
-    const myIdx = this.getMyPlayerIdx();
-    if (myIdx === this.pickStarterIdx && done >= this.players.length) {
-      this.dealOnlineHost(this.pickStarterIdx);
-    }
-  }
-
-  /* ---------- CESUR HAMLE: Seri 4-7 taso koyan ilk atışı kazanır ---------- */
-  boldMoveCheck(list, defaultStarter) {
-    const n = this.players.length;
-    const flags = Array.from({ length: n }, () => ({ bold: false, best: null }));
-    list.forEach(d => {
-      const ch = CHARS[d.art];
-      if (!ch || ch.sheet < 4 || !flags[d.owner]) return;
-      const f = flags[d.owner];
-      f.bold = true;
-      if (!f.best || ch.sheet > f.best.sheet) f.best = { n: ch.n, sheet: ch.sheet };
-    });
-    const order = (Array.isArray(this.turnOrder) && this.turnOrder.length === n)
-      ? this.turnOrder.slice() : Array.from({ length: n }, (_, i) => i);
-    // Başlangıç sırasında (ilk sıralama) en önde olan cesur oyuncu kazanır
-    const winner = order.find(i => flags[i].bold);
-    const starter = winner === undefined ? defaultStarter : winner;
-    const pos = order.indexOf(starter);
-    const newOrder = pos > 0 ? [...order.slice(pos), ...order.slice(0, pos)] : order;
-    return { flags, winner: winner === undefined ? -1 : winner, starter, order: newOrder };
-  }
-
-  announceBoldMove(winner, flags, cb) {
-    if (winner < 0) { cb(); return; }
-    this.phase = "announce";
-    const o = $("#ov"); o.style.display = "flex";
-    const rows = this.players.map((p, i) => {
-      const f = flags[i] || {};
-      const tag = f.bold
-        ? `<b style="color:#ffd23f">⚡ CESUR HAMLE</b><br><small>${sanitize(f.best.n)} · Seri ${f.best.sheet}</small>`
-        : `<small style="opacity:.7">Cesur hamle yok</small>`;
-      const win = i === winner ? "box-shadow:0 0 0 2px #ffd23f inset;background:rgba(255,210,63,.14);" : "";
-      return `<div class="rk" style="border-left:6px solid ${p.color};${win}"><span>${sanitize(p.name)}${p.ai ? " 🤖" : ""}${i === winner ? " 👑" : ""}</span><span style="text-align:right">${tag}</span></div>`;
-    }).join("");
-    o.innerHTML = `<div class="box">
-      <h2>⚡ CESUR HAMLE!</h2>
-      <p><b>${sanitize(this.players[winner].name)}</b> Seri 4-7 tasosunu ortaya koydu ve <b>ilk atış hakkını</b> kazandı!</p>
-      ${rows}
-      <small style="opacity:.75;display:block;margin-top:8px">Birden fazla cesur oyuncu varsa başlangıç sırasında öndeki kazanır.</small>
-    </div>`;
-    try { this.audio.init(); this.audio.win(); } catch (e) {}
-    clearTimeout(this.boldTimer);
-    this.boldTimer = setTimeout(() => {
-      if (this.phase !== "announce") return;
-      o.style.display = "none";
-      cb();
-      this.r.banner = { txt: "CESUR HAMLE!", t: 1.6, m: 1.6 };
-    }, 3200);
-  }
-
-  nextTurnIdx() {
-    const n = this.players.length;
-    if (Array.isArray(this.turnOrder) && this.turnOrder.length === n) {
-      const pos = this.turnOrder.indexOf(this.turn);
-      if (pos >= 0) return this.turnOrder[(pos + 1) % n];
-    }
-    return (this.turn + 1) % n;
-  }
-
-  dealOnlineHost(starterIdx) {
-    const stake = this.cfg.stake || 2;
-    const list = [];
-    this.players.forEach((p, i) => {
-      const remoteChosen = this.onlinePicksMap && this.onlinePicksMap[i];
-      if (Array.isArray(remoteChosen) && remoteChosen.length) {
-        remoteChosen.forEach(item => list.push({ owner: i, staked: true, art: item.art, rar: item.rar }));
-      } else {
-        if (!Array.isArray(p.coll) || !p.coll.length) p.coll = newColl(6);
-        if (!Array.isArray(p.picks) || p.picks.length !== stake) {
-          p.picks = Array.from({ length: stake }, (_, k) => k % p.coll.length);
-        }
-        p.picks.forEach(k => list.push({ owner: i, staked: true, ...p.coll[k] }));
-      }
-    });
-    this.onlinePicksMap = {};
-    this.pogs = this.phys.spawn(list, this.r.CX, this.r.CY, this.r.R);
-    const pogsData = this.pogs.map(p => ({
-      id: Math.random().toString(36).slice(2, 8),
-      owner: p.owner, staked: true, art: p.art, rar: p.rar, layer: p.layer,
-      nx: p.x / this.r.W, ny: p.y / this.r.H, up: p.up
-    }));
-    this.pogs.forEach((p, i) => { p.uid = pogsData[i].id; });
-    const bm = this.boldMoveCheck(this.pogs, starterIdx);
-    this.turnOrder = bm.order;
-    this.turn = bm.starter;
-    MqttRelay.publishRoom(this.roomCode, {
-      type: "deal_sync", from: this.peerId, room: this.roomCode,
-      starterIdx: bm.starter, turnOrder: this.turnOrder, pogs: pogsData,
-      boldIdx: bm.winner, boldFlags: bm.flags
-    });
-    $("#ov").style.display = "none";
-    this.announceBoldMove(bm.winner, bm.flags, () => this.startTurn());
-  }
-
-  onDealSync(m) {
-    if (Array.isArray(m.turnOrder) && m.turnOrder.length === this.players.length) {
-      this.turnOrder = m.turnOrder.slice();
-    }
-    this.turn = m.starterIdx;
-    this.pogs = m.pogs.map(d => ({
-      uid: d.id, owner: d.owner, staked: d.staked !== false, art: d.art, rar: d.rar, layer: d.layer,
-      x: d.nx * this.r.W, y: d.ny * this.r.H, z: 0, vx: 0, vy: 0, vz: 0, ang: 0, w: 0,
-      up: !!d.up, up0: !!d.up, air: false, m: CHARS[d.art]?.m || 1, r: this.r.R, col: null
-    }));
-    $("#ov").style.display = "none";
-    const bIdx = typeof m.boldIdx === "number" ? m.boldIdx : -1;
-    this.announceBoldMove(bIdx, Array.isArray(m.boldFlags) ? m.boldFlags : [], () => this.startTurn());
-  }
-
-  onRemoteFire(m) {
-    if (this.phase !== "aim" || this.isMyOnlineTurn()) return;
-    this.style = m.style;
-    this.waitingRemoteResult = true;
-    this.swing = { x: m.x * this.r.W, y: m.y * this.r.H, pw: m.pw, style: m.style, seed: m.seed, t: 0, dur: .17 };
-    this.phase = "swing";
-    this.audio.init();
-  }
-
-  broadcastTurnMotion() {
-    if (!this.roomCode || !this.isMyOnlineTurn()) return;
-    const frames = [];
-    for (const p of this.pogs) {
-      if (!p.air && !p.vx && !p.vy) continue;
-      frames.push({
-        uid: p.uid,
-        nx: +(p.x / this.r.W).toFixed(4),
-        ny: +(p.y / this.r.H).toFixed(4),
-        z: Math.round(p.z || 0),
-        ang: +(p.ang || 0).toFixed(3),
-        up: !!p.up,
-        up0: !!p.up0,
-        air: !!p.air
-      });
-    }
-    if (!frames.length) return;
-    MqttRelay.publishRoom(this.roomCode, {
-      type: "turn_motion", from: this.peerId, room: this.roomCode, frames
-    });
-  }
-
-  onTurnMotion(m) {
-    if (!this.roomCode || this.isMyOnlineTurn() || !Array.isArray(m.frames)) return;
-    if (this.phase !== "sim" && this.phase !== "wait_result") return;
-    const fMap = new Map(m.frames.map(f => [f.uid, f]));
-    for (const p of this.pogs) {
-      const f = fMap.get(p.uid);
-      if (f) {
-        p.x = f.nx * this.r.W;
-        p.y = f.ny * this.r.H;
-        p.z = f.z || 0;
-        p.ang = f.ang || 0;
-        p.up = !!f.up;
-        p.up0 = !!f.up0;
-        p.air = !!f.air;
-      }
-    }
-  }
-
-  broadcastTurnResult() {
-    if (!this.roomCode || !this.isMyOnlineTurn()) return;
-    const wonUids = this.pogs.filter(p => p.up).map(p => p.uid);
-    const state = this.pogs.map(p => ({
-      uid: p.uid, nx: p.x / this.r.W, ny: p.y / this.r.H,
-      up: !!p.up, up0: !!p.up0, ang: p.ang || 0, w: p.w || 0
-    }));
-    const nextTurn = this.nextTurnIdx();
-    this.syncedNextTurn = nextTurn;
-    MqttRelay.publishRoom(this.roomCode, {
-      type: "turn_result", from: this.peerId, room: this.roomCode,
-      wonUids, state, nextTurn
-    });
-  }
-
-  onTurnResult(m) {
-    if (!this.roomCode) return;
-    if (this.waitResultTimer) { clearTimeout(this.waitResultTimer); this.waitResultTimer = null; }
-    const stateMap = new Map((m.state || []).map(s => [s.uid, s]));
-    for (const p of this.pogs) {
-      const s = stateMap.get(p.uid);
-      if (s) {
-        p.x = s.nx * this.r.W;
-        p.y = s.ny * this.r.H;
-        p.z = 0; p.vx = 0; p.vy = 0; p.vz = 0; p.air = false;
-        p.up = !!s.up;
-        p.up0 = s.up0 !== undefined ? !!s.up0 : !!s.up;
-        p.ang = s.ang || 0;
-        p.w = s.w || 0;
-      }
-    }
-    this.syncedNextTurn = typeof m.nextTurn === "number" ? m.nextTurn : this.nextTurnIdx();
-    this.waitingRemoteResult = false;
-    this.applyCollect(m.wonUids || []);
-  }
-
-  shop(i) {
-    const p = this.players[i]; if (!p) return this.pick(0);
-    const fill = () => {
-      if (i === 0) {
-        p.coll = Inv.list();
-        if (p.coll.length < 4) p.coll.push(...newColl(4 - p.coll.length));
-      } else {
-        while (p.coll.length < 6) p.coll.push(...newColl(1));
-      }
-    };
-    if (p.ai) { fill(); return this.shop(i + 1); }
-    const o = $("#ov"), n = [];
-    o.innerHTML = `<div class="box wide">
-      <h3 style="color:${p.color}">${p.name} · Bakkal</h3>
-      <p id="bk">Bakkal Amca: “Hadi evlat, 2 paket seç!”</p>
-      <div id="rv"></div>${bakkalSVG()}
-    </div>`;
-    o.querySelector("svg").onclick = e => {
-      const g = e.target.closest("[data-c]");
-      if (!g || n.length >= 2 || g.classList.contains("gone") || g.classList.contains("shaking")) return;
-      this.audio.init(); this.audio.rip();
-      g.classList.add("shaking");
-      setTimeout(() => {
-        g.classList.remove("shaking"); g.classList.add("gone");
-        const ch = +g.dataset.c, ty = PK.find(q => q[3] === ch)[4];
-        const rolled = rollChipTaso(ty, ch, false);
-        const ar = rolled.art;
-        const it = { art: ar, rar: CHARS[ar].r };
-        n.push(it);
-        if (i === 0 && this.matchMode !== "bot") Inv.add(ar + 1);
-        else p.coll.push(it);
-        const tagHtml = rolled.tag ? `<div style="color:#ffd23f;font-weight:900;font-size:12px;margin-bottom:2px">${rolled.tag}</div>` : "";
-        $("#rv").innerHTML = `<canvas width="128" height="128"></canvas>${tagHtml}<div><b>${CHARS[it.art].no} ${CHARS[it.art].n}</b> (${RAR[it.rar].n}) eklendi!</div><button class="go" id="nx">${n.length < 2 ? "Sıradaki paket" : "Devam"}</button>`;
-        drawPog($("#rv canvas").getContext("2d"), 64, 64, 58, { ...it, owner: i, face: "art", sy: 1, t: 1 });
-        this.audio.win();
-        $("#nx").onclick = () => {
-          if (n.length < 2) { $("#rv").innerHTML = ""; $("#bk").textContent = "Bir paket hakkın daha var!"; }
-          else { fill(); this.shop(i + 1); }
-        };
-      }, 450);
-    };
-  }
-
-  expire(fromWatchdog = false) {
-    if (this.phase !== "aim") return;
-    this.aim = null;
-    const prevTurn = this.turn;
-    const nextTurn = this.nextTurnIdx();
-    if (this.roomCode && (this.isMyOnlineTurn() || fromWatchdog)) {
-      const msg = {
-        type: "turn_expire", from: this.peerId, room: this.roomCode,
-        turn: prevTurn, nextTurn
-      };
-      this.bc && this.bc.postMessage(msg);
-      if (MqttRelay.ready) MqttRelay.publishRoom(this.roomCode, msg);
-    }
-    this.r.banner = { txt: "SÜRE!", t: .85, m: .85 };
-    this.audio.tone(200, 80, .25, .25, "sawtooth");
-    this.syncedNextTurn = null;
-    this.turn = nextTurn;
-    this.startTurn();
-  }
-
-  onRemoteExpire(m) {
-    if (!this.roomCode || this.phase !== "aim") return;
-    if (typeof m.turn === "number" && m.turn !== this.turn) return;
-    this.aim = null;
-    const nextTurn = typeof m.nextTurn === "number" ? m.nextTurn : this.nextTurnIdx();
-    this.r.banner = { txt: "SÜRE!", t: .85, m: .85 };
-    this.audio.tone(200, 80, .25, .25, "sawtooth");
-    this.syncedNextTurn = null;
-    this.turn = nextTurn;
-    this.startTurn();
-  }
-
-  pick(i) {
-    const c = this.cfg, p = this.players[i]; if (!p) return this.deal();
-    if (p.ai) {
-      p.picks = p.coll.map((_, k) => k).sort(() => Math.random() - .5).slice(0, c.stake);
-      return this.pick(i + 1);
-    }
-    const sel = new Set(), o = $("#ov");
-    o.innerHTML = `<div class="box wide">
-      <h3 style="color:${p.color}">${p.name}</h3>
-      <p id="pk"></p>
-      <div class="grid">${p.coll.map((q, k) => `<div class="cell" data-k="${k}">
-        <canvas width="112" height="112"></canvas>
-        ${q.cnt > 1 ? '<b class="bd">+' + q.cnt + '</b>' : ''}
-        <small>${CHARS[q.art].n}<br>${RAR[q.rar].n} · ${wl(CHARS[q.art].m)}</small>
-      </div>`).join("")}</div>
-      <button class="go" id="ok" disabled>Tamam</button>
-    </div>`;
-    const upd = () => {
-      $("#pk").textContent = `Koleksiyonundan ${c.stake} taso seç (${sel.size}/${c.stake})`;
-      $("#ok").disabled = sel.size !== c.stake;
-    };
-    o.querySelectorAll(".cell").forEach((cell, k) => {
-      drawPog(cell.querySelector("canvas").getContext("2d"), 56, 56, 52, { ...p.coll[k], owner: i, face: "art", sy: 1, t: k });
-      cell.onclick = () => {
-        if (sel.has(k)) { sel.delete(k); cell.classList.remove("sel"); }
-        else if (sel.size < c.stake) { sel.add(k); cell.classList.add("sel"); }
-        upd();
-      };
-    });
-    upd();
-    $("#ok").onclick = () => { p.picks = [...sel]; this.pick(i + 1); };
-  }
-
-  deal() {
-    const list = this.players.flatMap((p, i) => p.picks.map(k => ({ owner: i, staked: true, ...p.coll[k] })));
-    this.pogs = this.phys.spawn(list, this.r.CX, this.r.CY, this.r.R);
-    $("#ov").style.display = "none";
-    this.turnOrder = null;
-    const bm = this.boldMoveCheck(this.pogs, 0);
-    this.turnOrder = bm.winner >= 0 ? bm.order : null;
-    this.turn = bm.starter;
-    this.announceBoldMove(bm.winner, bm.flags, () => this.startTurn());
-  }
-
-  startTurn() {
-    this.clearTimers();
-    this.phase = "aim"; this.aim = null; this.tl = 7; this.syncedNextTurn = null; this.waitingRemoteResult = false;
-    this.hud();
-    const cur = this.cur;
-    if (cur.ai) {
-      const v = this.effs();
-      this.style = Math.random() < .85 ? v.indexOf(Math.max(...v)) : (Math.random() * 3 | 0);
-    }
-    this.fit();
-    if (this.roomCode && !this.isMyOnlineTurn()) {
-      $("#sty").classList.add("off");
-      this.info(`⏳ Sıra ${cur.name} adlı rakipte… Atışı bekleniyor.`);
-      return;
-    }
-    this.info(cur.ai ? cur.name + " düşünüyor… (" + STY[this.style].n + ")" : cur.name + ": yan menüden stili seç, kuleye bas-basılı tut, bırakınca vur!");
-    if (cur.ai) {
-      this.aiTimer = setTimeout(() => {
-        if (this.phase !== "aim" || this.cur !== cur || this.aim) return;
-        const R = this.r.R;
-        let tx = this.r.CX, ty = this.r.CY;
-        if (this.pogs.length) {
-          let sx = 0, sy = 0;
-          this.pogs.forEach(p => { sx += p.x; sy += p.y; });
-          tx = sx / this.pogs.length; ty = sy / this.pogs.length;
-        }
-        this.aim = {
-          x: tx + (Math.random() - .5) * R * .35,
-          y: ty + (Math.random() - .5) * R * .35,
-          t0: performance.now(), ai: true, target: 75 + Math.random() * 22, power: 0
-        };
-      }, 450);
-    }
-  }
-
-  down(x, y) {
-    this.audio.init();
-    if (this.phase === "aim" && !this.cur.ai && this.isMyOnlineTurn() && !this.aim) {
-      this.aim = { x, y, t0: performance.now(), ai: false, power: 0 };
-    }
-  }
-  move(x, y) { if (this.aim && !this.aim.ai) { this.aim.x = x; this.aim.y = y; } }
-  up() { if (this.aim && !this.aim.ai) this.fire(this.aim.power); }
-
-  fire(pw) {
-    const a = this.aim; if (!a) return;
-    this.aim = null; pw = Math.max(6, pw);
-    this.audio.init(); $("#sty").classList.add("off");
-    const seed = Math.floor(Math.random() * 2147483647);
-    if (this.roomCode && this.isMyOnlineTurn()) {
-      MqttRelay.publishRoom(this.roomCode, {
-        type: "remote_fire", from: this.peerId, room: this.roomCode,
-        x: a.x / this.r.W, y: a.y / this.r.H, pw, style: this.style, seed
-      });
-    }
-    this.swing = { x: a.x, y: a.y, pw, style: this.style, seed, t: 0, dur: .17 };
-    this.phase = "swing";
-  }
-
-  land2() {
-    const s = this.swing, r = this.r, st = s.style, pw = s.pw;
-    this.swing = null;
-    const n = this.phys.strike(this.pogs, s.x, s.y, pw, r.CX, r.CY, r.R, st, s.seed);
-    this.phase = "sim"; this.simT = 0;
-    if (!n) {
-      r.banner = { txt: "ISKA!", t: 1, m: 1 };
-      this.audio.tone(300, 120, .3, .2, "sawtooth");
-      return;
-    }
-    this.audio.hit(pw, st);
-    r.shake = (4 + pw * .16) * [1.3, .8, .5][st];
-    r.burst(s.x, s.y, 20 + (pw / 3 | 0), .5 + pw / 100);
-    r.banner = { txt: pw > 90 ? "ÇATTT!!" : ["ÇAT!", "ŞAK!", "TIK!"][st], t: .8, m: .8 };
-  }
-
-  collect() {
-    if (this.roomCode) {
-      if (this.isMyOnlineTurn()) {
-        this.broadcastTurnResult();
-        this.applyCollect(this.pogs.filter(p => p.up).map(p => p.uid));
-      } else {
-        this.phase = "wait_result";
-        if (this.waitResultTimer) clearTimeout(this.waitResultTimer);
-        this.waitResultTimer = setTimeout(() => {
-          if (this.phase === "wait_result") {
-            this.waitResultTimer = null;
-            this.applyCollect(this.pogs.filter(p => p.up).map(p => p.uid));
-          }
-        }, 1200);
-      }
-      return;
-    }
-    this.applyCollect(null);
-  }
-
-  applyCollect(wonUids) {
-    if (this.waitResultTimer) { clearTimeout(this.waitResultTimer); this.waitResultTimer = null; }
-    const win = wonUids ? this.pogs.filter(p => wonUids.includes(p.uid)) : this.pogs.filter(p => p.up);
-    this.phase = "collect";
-    if (!win.length) {
-      this.pogs.forEach(p => { p.up = false; p.air = false; p.z = 0; p.vz = 0; p.vx = 0; p.vy = 0; p.col = null; });
-      this.r.banner = { txt: "Dönmedi!", t: 1, m: 1 };
-      return this.regroup();
-    }
-    const tp = this.chipPos(this.turn);
-    win.forEach((p, i) => {
-      p.up = true;
-      p.col = { k: -i * .12, sx: p.x, sy: p.y, tx: tp.x, ty: tp.y };
-    });
-    this.audio.win();
-    this.r.banner = { txt: "+" + win.length + " TASO!", t: 1, m: 1 };
-  }
-
-  regroup() {
-    this.phase = "regroup"; this.rt = 0;
-    const r = this.r;
-    this.pogs.forEach(p => { p.tx = r.CX + (p.x - r.CX) * .45; p.ty = r.CY + (p.y - r.CY) * .45; });
-  }
-
-  over() {
-    this.clearTimers();
-    this.phase = "over"; this.hud(); this.audio.win();
-    $("#info").textContent = "Oyun bitti";
-
-    if (this.roomCode) {
-      const seatIds = (Array.isArray(this.roomSeatIds) && this.roomSeatIds.length === this.players.length)
-        ? this.roomSeatIds.slice()
-        : this.players.map((_, i) => i === this.getMyPlayerIdx() ? this.peerId : `p_${i}`);
-      this.rematchState = {
-        seatIds,
-        readyMap: {},
-        leftMap: {},
-        started: false
-      };
-      this.renderOnlineOver();
-      return;
-    }
-
-    const o = $("#ov"); o.style.display = "flex";
-    const rk = this.players.map((p, i) => ({ ...p, i })).sort((a, b) => b.score - a.score || b.count - a.count);
-    const botNote = this.matchMode === "bot" ? '<p style="font-size:12px;opacity:.8">🤖 Bot maçı: Koleksiyonun değişmedi.</p>' : '';
-    o.innerHTML = `<div class="box">
-      <h2>🏆 ${rk[0].name} kazandı!</h2>
-      ${botNote}
-      ${rk.map(p => `<div class="rk" style="border-left:6px solid ${p.color}"><span>${p.name}${p.ai ? " 🤖" : ""}</span><b>${p.score} puan · ${p.count} taso</b></div>`).join("")}
-      <button class="go" id="againPick">🔄 Tekrar Oyna (Taso Seç)</button>
-      <button class="go alt" id="backMenu" style="margin-top:8px">🏠 Menüye Dön</button>
-    </div>`;
-    $("#againPick").onclick = () => this.restartLocalPick();
-    $("#backMenu").onclick = () => this.menu();
-  }
-
-  restartLocalPick() {
-    this.clearTimers();
-    this.pogs = [];
-    this.turn = 0;
-    this.phase = "pick";
-    this.players.forEach((p, i) => {
-      p.score = 0;
-      p.count = 0;
-      p.picks = [];
-      if (i === 0 && !p.ai) {
-        p.coll = Inv.list();
-        if (p.coll.length < 4) p.coll.push(...newColl(4 - p.coll.length));
-      } else if (!p.ai) {
-        p.coll = Inv.list();
-        if (p.coll.length < 4) p.coll.push(...newColl(4 - p.coll.length));
-      } else {
-        p.coll = newColl(6);
-      }
-    });
-    this.hud();
-    this.pick(0);
-  }
-
-  renderOnlineOver() {
-    if (this.phase !== "over" || !this.roomCode || !this.rematchState) return;
-    const o = $("#ov"); o.style.display = "flex";
-    const rk = this.players.map((p, i) => ({ ...p, i })).sort((a, b) => b.score - a.score || b.count - a.count);
-    const st = this.rematchState;
-    const myReady = !!st.readyMap[this.peerId];
-
-    const activeIndices = this.players.map((_, i) => i).filter(i => !st.leftMap[st.seatIds[i]]);
-    const readyIndices = activeIndices.filter(i => !!st.readyMap[st.seatIds[i]]);
-    const canStartSubset = readyIndices.length >= 2 && myReady && readyIndices.length < activeIndices.length;
-
-    const statusRows = this.players.map((p, i) => {
-      const sid = st.seatIds[i];
-      const left = !!st.leftMap[sid];
-      const rdy = !!st.readyMap[sid];
-      const badge = left ? "🚪 Ayrıldı" : (rdy ? "✅ Hazır" : "⏳ Bekleniyor");
-      return `<div class="rk" style="border-left:5px solid ${p.color};padding:6px 10px;font-size:12px">
-        <span><b>${sanitize(p.name)}</b>${sid === this.peerId ? " (Sen)" : ""}</span>
-        <span>${badge}</span>
-      </div>`;
-    }).join("");
-
-    o.innerHTML = `<div class="box">
-      <div class="room-badge">ODA #${this.roomCode}</div>
-      <h2>🏆 ${rk[0].name} kazandı!</h2>
-      ${rk.map(p => `<div class="rk" style="border-left:6px solid ${p.color}"><span>${p.name}</span><b>${p.score} puan · ${p.count} taso</b></div>`).join("")}
-      <p style="margin-top:10px;font-size:12px;opacity:.9">Aynı odada tekrar oynamak için <b>Hazır</b> butonuna bas:</p>
-      <div style="margin:6px 0">${statusRows}</div>
-      <button class="go ${myReady ? "alt" : ""}" id="btnRematchReady">${myReady ? "↩ Hazır İptal (Bekleniyor)" : "🔄 Tekrar Oyna (Hazırım)"}</button>
-      ${canStartSubset ? `<button class="go spec" id="btnRematchSubset" style="margin-top:8px">⚡ Hazır Olanlarla Başlat (${readyIndices.length} Kişi)</button>` : ""}
-      <button class="go" id="btnRematchLeave" style="margin-top:8px;background:#3a5a4a;color:#fff">🚪 Odadan Çık / Menü</button>
-    </div>`;
-
-    $("#btnRematchReady").onclick = () => {
-      this.audio.init();
-      st.readyMap[this.peerId] = !st.readyMap[this.peerId];
-      const msg = {
-        type: "rematch_ready", from: this.peerId, room: this.roomCode,
-        ready: st.readyMap[this.peerId]
-      };
-      this.bc && this.bc.postMessage(msg);
-      if (MqttRelay.ready) MqttRelay.publishRoom(this.roomCode, msg);
-      this.renderOnlineOver();
-      this.checkRematchStart(false);
-    };
-
-    if (canStartSubset) {
-      $("#btnRematchSubset").onclick = () => {
-        this.checkRematchStart(true);
-      };
-    }
-
-    $("#btnRematchLeave").onclick = () => {
-      const oldCode = this.roomCode;
-      const msg = { type: "rematch_leave", from: this.peerId, room: oldCode };
-      this.bc && this.bc.postMessage(msg);
-      if (MqttRelay.ready) MqttRelay.publishRoom(oldCode, msg);
-      CloudSync.leaveRoom(oldCode, this.peerId);
-      this.roomCode = null;
-      this.rematchState = null;
-      this.menu();
-    };
-  }
-
-  onRematchReady(m) {
-    if (this.phase !== "over" || !this.rematchState) return;
-    this.rematchState.readyMap[m.from] = !!m.ready;
-    this.renderOnlineOver();
-    this.checkRematchStart(false);
-  }
-
-  onRematchLeave(m) {
-    if (this.phase !== "over" || !this.rematchState) return;
-    this.rematchState.leftMap[m.from] = true;
-    this.rematchState.readyMap[m.from] = false;
-    this.renderOnlineOver();
-    this.checkRematchStart(false);
-  }
-
-  checkRematchStart(forceSubset) {
-    if (this.phase !== "over" || !this.rematchState || this.rematchState.started) return;
-    const st = this.rematchState;
-    const activeIndices = this.players.map((_, i) => i).filter(i => !st.leftMap[st.seatIds[i]]);
-    const readyIndices = activeIndices.filter(i => !!st.readyMap[st.seatIds[i]]);
-    const allActiveReady = activeIndices.length >= 2 && readyIndices.length === activeIndices.length;
-    if (!allActiveReady && !(forceSubset && readyIndices.length >= 2)) return;
-
-    const chosenIds = readyIndices.map(i => st.seatIds[i]);
-    const chosenNames = readyIndices.map(i => sanitize(this.players[i].name));
-    const leaderId = chosenIds[0];
-    if (forceSubset || leaderId === this.peerId) {
-      st.started = true;
-      const groundId = Math.floor(Math.random() * GROUNDS.length);
-      const msg = {
-        type: "rematch_start", from: this.peerId, room: this.roomCode,
-        seatIds: chosenIds, names: chosenNames, groundId
-      };
-      this.bc && this.bc.postMessage(msg);
-      if (MqttRelay.ready) MqttRelay.publishRoom(this.roomCode, msg);
-      this.startOnlineRematch(chosenIds, chosenNames, groundId);
-    }
-  }
-
-  onRematchStart(m) {
-    if (this.phase !== "over" || !this.rematchState || this.rematchState.started) return;
-    if (!Array.isArray(m.seatIds) || !m.seatIds.includes(this.peerId)) return;
-    this.rematchState.started = true;
-    this.startOnlineRematch(m.seatIds, m.names, m.groundId);
-  }
-
-  startOnlineRematch(seatIds, names, groundId) {
-    this.rematchState = null;
-    this.roomSeatIds = seatIds.slice();
-    this.cfg.n = Math.max(2, Math.min(4, seatIds.length));
-    this.cfg.ai = 0;
-    if (typeof groundId === "number") this.cfg.ground = groundId;
-    this.names = names.map(sanitize);
-    this.matchMode = "online_room";
-    this.begin();
-  }
-
-  update(dt) {
-    if (this.adPaused) return;
-    const now = performance.now();
-    this.r.upd(dt);
-    const tm = $("#tm");
-    tm.style.visibility = (this.phase === "setup" || this.phase === "over" || this.phase === "toss") ? "hidden" : "visible";
-    if (this.phase === "aim" && !this.cur.ai && this.isMyOnlineTurn()) {
-      const o = this.tl; this.tl -= dt;
-      tm.textContent = Math.max(0, this.tl).toFixed(1);
-      tm.className = this.tl < 2 ? "hot" : "";
-      if (this.tl < 2 && Math.floor(this.tl * 2) !== Math.floor(o * 2)) this.audio.tick();
-      if (this.tl <= 0) this.expire(false);
-    } else if (this.phase === "aim" && this.roomCode && !this.cur.ai) {
-      // Rakibin sırası: canlı geri sayım + 1.5s ağ toleranslı watchdog (donma önleyici)
-      this.tl -= dt;
-      tm.textContent = this.tl > 0 ? this.tl.toFixed(1) : "⏳";
-      tm.className = (this.tl > 0 && this.tl < 2) ? "hot" : "";
-      if (this.tl <= -1.0) this.expire(true);
-    } else if (this.phase === "aim") {
-      tm.textContent = this.cur.ai ? "🤖" : "⏳";
-      tm.className = "";
-    }
-
-    if (this.aim) {
-      const a = this.aim, el = (now - a.t0) / 1000;
-      if (a.ai) {
-        a.power = Math.min(a.target, el / .9 * a.target);
-        if (el > 1) this.fire(a.target);
-      } else {
-        const ph = (el * .95) % 2;
-        a.power = (ph < 1 ? ph : 2 - ph) * 100;
-      }
-    }
-
-    if (this.phase === "swing") {
-      this.swing.t += dt;
-      if (this.swing.t >= this.swing.dur) this.land2();
-    } else if (this.phase === "sim") {
-      this.simT += dt;
-      if (this.roomCode && !this.isMyOnlineTurn()) {
-        // Alıcı istemci: hareketi otoritatif atıcının turn_motion & turn_result paketlerinden birebir oynatır
-        if (this.simT > 2.2 && !this.waitResultTimer) this.collect();
-      } else {
-        const busy = this.phys.step(this.pogs, Math.min(dt, .033), this.r.W, this.r.H, this.r.R);
-        this.motionStreamTimer += dt;
-        if (this.roomCode && this.isMyOnlineTurn() && this.motionStreamTimer >= 0.09) {
-          this.motionStreamTimer = 0;
-          this.broadcastTurnMotion();
-        }
-        if (!busy && this.simT > .25) this.collect();
-      }
-    } else if (this.phase === "collect") {
-      const pl = this.cur;
-      const myIdx = this.roomCode ? this.myPlayerIdx : 0;
-      const isRealMatch = this.matchMode === "online_room" || this.matchMode === "local";
-      for (const p of this.pogs) {
-        if (!p.col) continue;
-        p.col.k += dt * 3.2;
-        const t = Math.max(0, Math.min(1, p.col.k)), e = t * t;
-        p.x = p.col.sx + (p.col.tx - p.col.sx) * e;
-        p.y = p.col.sy + (p.col.ty - p.col.sy) * e;
-        p.z = Math.sin(t * Math.PI) * 90;
-        if (p.col.k >= 1) {
-          pl.score += RAR[p.rar]?.v || 1;
-          pl.count++;
-          if (p.owner !== this.turn) {
-            if (isRealMatch && p.staked) {
-              if (this.turn === myIdx) Inv.add(p.art + 1);
-              if (p.owner === myIdx) Inv.lose(p.art + 1);
-            }
-            const loser = this.players[p.owner];
-            if (loser && loser.count > 0) loser.count--;
-          }
-          p.dead = true;
-          this.r.burst(p.col.tx, p.col.ty, 8, .5);
-          this.audio.tone(900, 1400, .1, .12);
-          this.hud(this.turn);
-        }
-      }
-      this.pogs = this.pogs.filter(p => !p.dead);
-      if (!this.pogs.some(p => p.col)) {
-        if (!this.pogs.length) this.over();
-        else this.regroup();
-      }
-    } else if (this.phase === "regroup") {
-      this.rt += dt;
-      const f = Math.min(1, dt * 9);
-      this.pogs.forEach(p => { p.x += (p.tx - p.x) * f; p.y += (p.ty - p.y) * f; });
-      if (this.rt > .35) {
-        if (this.roomCode && typeof this.syncedNextTurn === "number") {
-          this.turn = this.syncedNextTurn;
-          this.syncedNextTurn = null;
-        } else {
-          this.turn = this.nextTurnIdx();
-        }
-        this.startTurn();
-      }
-    }
-  }
-
-  loop(t) {
-    const dt = Math.min(.05, (t - (this.lt || t)) / 1000);
-    this.lt = t;
-    this.update(dt);
-    this.r.draw(this, t / 1000);
-    requestAnimationFrame(x => this.loop(x));
-  }
-}
-
-new Game();
-</script>
-</body>
-</html>
+    } else if (id === 
