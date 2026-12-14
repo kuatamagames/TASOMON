@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -102,7 +103,9 @@ button:active:not(:disabled){transform:scale(.97)}
 
 <script type="module">
 "use strict";
-let initializeApp,getAuth,signInAnonymously,signInWithCustomToken,getFirestore,doc,setDoc,deleteDoc,onSnapshot,collection;
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 /* ---------- Deterministik PRNG (Online Fizik Senkronizasyonu için) ---------- */
 function createRng(seed) {
@@ -287,11 +290,6 @@ const CloudSync = {
   async init() {
     if (typeof __firebase_config === "undefined") return false;
     try {
-      const B = "https://www.gstatic.com/firebasejs/11.6.1/";
-      const [fa, fu, ff] = await Promise.all([import(B + "firebase-app.js"), import(B + "firebase-auth.js"), import(B + "firebase-firestore.js")]);
-      ({ initializeApp } = fa);
-      ({ getAuth, signInAnonymously, signInWithCustomToken } = fu);
-      ({ getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } = ff);
       const cfg = JSON.parse(__firebase_config);
       const app = initializeApp(cfg);
       auth = getAuth(app);
@@ -376,7 +374,8 @@ const CloudSync = {
 };
 
 const $=s=>document.querySelector(s),TAU=Math.PI*2;
-const IMG_DIR="RESİM/";
+/* Hem büyük harfli RESİM/ hem küçük harfli resim/ (ve Resim/) klasörlerinden otomatik okuma */
+const IMG_DIRS=["RESİM/","resim/","Resim/"];
 const TOTAL_CHARS=155;
 const sanitize=s=>String(s||"").replace(/[<>&"'`]/g,"").slice(0,12);
 
@@ -414,7 +413,7 @@ const HERO=[
  c.beginPath();c.arc(k*1.0,k*.75,k*.3,0,TAU*.8);c.lineWidth=5;c.strokeStyle="#3d9be9";c.stroke();
  for(const s of[-1,1])ci(c,s*k*.85,k*1.0,k*.25,"#5ab8ff");
  ci(c,0,k*.35,k*1.05,"#a9772e");c.strokeStyle=ST;c.lineWidth=1.5;c.beginPath();
- c.moveTo(-k*.9,k*.35);c.lineTo(k*.9,k*.35);c.moveTo(0,-k*.6);c.lineTo(0,k*1.3);c.moveTo(-k*.55,-k*.1);c.lineTo(-k*.55,k*.9);c.moveTo(k*.55,-k*.1);c.lineTo(k*.55,k*.9);c.stroke();
+ c.moveTo(-k*.9,k*.35);c.lineTo(k*.9,k*.35);c.moveTo(0,-k*.6);c.lineTo(0,k*1.3);c.moveTo(-k*.55,-k*.1);c.lineTo(-k*.55,k*.9);c.moveTo(k*.55,-k*.1);c.moveTo(k*.55,k*.9);c.stroke();
  ci(c,0,-k*.65,k*.5,"#5ab8ff");eyes(c,-k*.7,k*.14,k*.22);smile(c,-k*.55,k*.2)}},
 {n:"Gölgeş",ic:"👻",m:.65,p:["#6a3fc4","#e2d4ff"],draw(c,k){
  c.beginPath();c.arc(0,-k*.1,k,Math.PI,0);c.lineTo(k,k*.9);
@@ -544,38 +543,46 @@ function logoSVG(){
  for(let i=14;i>=1;i--)s+=`<g transform="translate(${i*.5},${i*1.1})">`+tx(["#0F296A",16],i>7?"#0a1a4a":"#0F296A")+"</g>";
  return s+tx(["#050a24",21],"#050a24")+tx(["#1D4ED8",14],"#1D4ED8")+tx(["#0F296A",2],"url(#gd)")+tx(["none",0],"url(#hl)")+"</g></svg>"}
 
-/* ---------- SpriteSheetLoader ---------- */
+/* ---------- SpriteSheetLoader (Çoklu Klasör Destekli: RESİM/ ve resim/) ---------- */
 class SpriteSheetLoader{
  static cache={};static backImg=null;static INNER=.94;static SIZE=160;static isLoading=false;
  static get(id){return SpriteSheetLoader.cache[id]}
  static count(){return Object.keys(SpriteSheetLoader.cache).length}
- static loadBack(src=IMG_DIR+"arka.png"){
+ static async loadBackAny(filename="arka.png"){
+  if(SpriteSheetLoader.backImg)return true;
+  for(const dir of IMG_DIRS){
+   const ok=await SpriteSheetLoader.loadBack(dir+filename);
+   if(ok)return true;
+  }
+  return false;
+ }
+ static loadBack(src){
   return new Promise(res=>{
    const im=new Image();im.crossOrigin="anonymous";
    im.onload=()=>{SpriteSheetLoader.backImg=im;res(true)};
    im.onerror=()=>res(false);im.src=src;
   });
  }
- static loadImg(src){
-  return new Promise(res=>{const im=new Image();im.crossOrigin="anonymous";im.onload=()=>res(im);im.onerror=()=>res(null);im.src=src});
+ static async loadAny(filename,start,grid=4){
+  for(const dir of IMG_DIRS){
+   const k=await SpriteSheetLoader.load(dir+filename,start,grid);
+   if(k>0)return k;
+  }
+  return 0;
  }
- /* start'tan itibaren ardışık id'ler (yükleme paneli ve eski levhalar için) */
- static load(src,start,grid=4,overwrite=true){
-  return SpriteSheetLoader.loadImg(src).then(im=>{
-   if(!im)return 0;
-   const ids=Array.from({length:grid*grid},(_,i)=>start+i);
-   try{return SpriteSheetLoader.slice(im,ids,grid,overwrite)}catch(e){return 0}
+ static load(src,start,grid=4){
+  return new Promise(res=>{
+   const im=new Image();im.crossOrigin="anonymous";
+   im.onload=()=>{try{res(SpriteSheetLoader.slice(im,start,grid))}catch(e){res(0)}};
+   im.onerror=()=>res(0);im.src=src;
   });
  }
- /* ids: hücre sırasına (soldan sağa, yukarıdan aşağı) göre taso id'leri; null = atla */
- static slice(im,ids,grid=4,overwrite=true){
+ static slice(im,start,grid=4){
   const total=grid*grid,cw=im.naturalWidth/grid,ch=im.naturalHeight/grid,S=SpriteSheetLoader.SIZE;
   const tmp=document.createElement("canvas");tmp.width=cw;tmp.height=ch;
   const t=tmp.getContext("2d",{willReadFrequently:true});let n=0;
   for(let i=0;i<total;i++){
-   const id=Array.isArray(ids)?ids[i]:ids+i;
-   if(!id||id>TOTAL_CHARS)continue;
-   if(!overwrite&&SpriteSheetLoader.cache[id])continue;
+   const id=start+i;if(id>TOTAL_CHARS)break;
    const row=Math.floor(i/grid),col=i%grid;
    t.clearRect(0,0,cw,ch);t.drawImage(im,col*cw,row*ch,cw,ch,0,0,cw,ch);
    const d=t.getImageData(0,0,cw,ch).data;let x0=cw,y0=ch,x1=0,y1=0;
@@ -592,41 +599,23 @@ class SpriteSheetLoader{
   }
   return n;
  }
- /* Levha -> taso id eşleşmesi (karakter kimliğine göre; eskiden yeniye sıralı, yeni olan üstüne yazar) */
- static SHEETS(){
-  const R=(a,n=16)=>Array.from({length:n},(_,i)=>a+i);
-  return [
-   ["1797248263839.jpg",[33,34,35,36,37,38,39,40,41,42,43,45,46,123,50,127]], /* Nidorino..Oddish, Vileplume(45), Paras(46), Scyther(123), Diglett(50), Pinsir(127) */
-   ["1797248269307.jpg",R(109)],                                              /* Koffing..Jynx */
-   ["1797248269457.jpg",R(1)],                                                /* Bulbasaur..Pidgey */
-   ["1797248272161.jpg",R(17)],                                               /* Pidgeotto..Nidoran M */
-   ["1797248272238.jpg",R(93)],                                               /* Haunter..Lickitung */
-   ["1797248272647.jpg",R(77)],                                               /* Ponyta..Gastly */
-   ["1797248473294.jpg",[...R(138,14),152,155]],                              /* Omanyte..Mew, Eşkan(152), Şampiyonluk amblemi(155) */
-   ["1797248506903.jpg",R(50)],                                               /* Diglett..Alakazam */
-   ["1797248609371.jpg",R(82)]                                                /* Magneton..Hypno (süslü çerçeve) */
-  ];
- }
  static async loadAllOriginals(){
   if(SpriteSheetLoader.isLoading)return SpriteSheetLoader.count();
   SpriteSheetLoader.isLoading=true;
-  const sheets=SpriteSheetLoader.SHEETS();
-  const imgs=await Promise.all([
-   ...sheets.map(([fn])=>SpriteSheetLoader.loadImg(IMG_DIR+fn)),
-   SpriteSheetLoader.loadBack(IMG_DIR+"arka.png")
-  ]);
-  let n=0;
-  sheets.forEach(([fn,ids],i)=>{const im=imgs[i];if(im){try{n+=SpriteSheetLoader.slice(im,ids,4,true)}catch(e){}}});
-  /* Yedekler: yalnızca hâlâ boş kalan id'leri doldurur */
-  const fb=[SpriteSheetLoader.load(IMG_DIR+"taso_rare_152_155.jpg",152,2,false)];
+  const known=[
+   ["1797227688028_2.jpg",1,4],["1797228363296.jpg",1,4],["1797228599981.jpg",17,4],
+   ["1797228590703.jpg",33,4],["1797228579657.jpg",77,4],["1797228569855.jpg",93,4],
+   ["1797228559444.jpg",109,4],["taso_rare_152_155.jpg",152,2]
+  ];
+  const jobs=known.map(([fn,start,grid])=>SpriteSheetLoader.loadAny(fn,start,grid));
   for(let s=1;s<=145;s+=16){
-   if(s===33)continue;
    const a=String(s).padStart(2,"0"),b=String(s+15).padStart(2,"0");
-   fb.push(SpriteSheetLoader.load(`${IMG_DIR}sheet_${a}_${b}.png`,s,4,false).then(k=>k||SpriteSheetLoader.load(`${IMG_DIR}sheet_${a}_${b}.jpg`,s,4,false)));
+   jobs.push(SpriteSheetLoader.loadAny(`sheet_${a}_${b}.png`,s,4).then(k=>k||SpriteSheetLoader.loadAny(`sheet_${a}_${b}.jpg`,s,4)));
   }
-  const r=await Promise.all(fb);
+  jobs.push(SpriteSheetLoader.loadBackAny("arka.png"));
+  const results=await Promise.all(jobs);
   SpriteSheetLoader.isLoading=false;
-  return n+r.filter(x=>typeof x==="number").reduce((a,b)=>a+b,0);
+  return results.filter(x=>typeof x==="number").reduce((a,b)=>a+b,0);
  }
  static autoload(){SpriteSheetLoader.loadAllOriginals()}
 }
@@ -1027,33 +1016,45 @@ class Game extends GameState{
   const name = this.names[0] || "Oyuncu 1";
   const payload = {
    type:"ping",from:this.peerId,name,room:this.roomCode,
-   ready:this.myReady,seeking:this.matchmaking.active,capacity:this.matchmaking.capacity
+   ready:this.myReady,seeking:this.matchmaking.active,capacity:this.matchmaking.capacity||2
   };
   this.bc && this.bc.postMessage(payload);
   if(MqttRelay.ready){
    MqttRelay.publishOnline(payload);
-   if(this.inLobby && this.roomCode){
-    MqttRelay.publishRoom(this.roomCode, {type:"room_ping",from:this.peerId,name,room:this.roomCode,ready:this.myReady});
-   }
+   if(this.roomCode) MqttRelay.publishRoom(this.roomCode, {...payload, type:"room_ping"});
   }
   if(CloudSync.ready){
-   CloudSync.pingOnline(this.peerId, name, this.roomCode, this.matchmaking.active, this.matchmaking.capacity);
+   CloudSync.pingOnline(this.peerId, name, this.roomCode, this.matchmaking.active, this.matchmaking.capacity||2);
    if(this.inLobby && this.roomCode){
     CloudSync.joinRoom(this.roomCode, this.peerId, name, this.myReady);
    }
   }
  }
 
+ getMyPlayerIdx(){
+  if(!this.roomCode||!Array.isArray(this.roomSeatIds)||!this.roomSeatIds.length)return 0;
+  const idx=this.roomSeatIds.indexOf(this.peerId);
+  return idx>=0?idx:0;
+ }
+
+ isMyOnlineTurn(){
+  if(!this.roomCode)return true;
+  return this.turn===this.myPlayerIdx;
+ }
+
  getRoomPlayers(){
-  const map = new Map();
-  map.set(this.peerId, {id:this.peerId,name:this.names[0]||"Oyuncu 1",ready:this.myReady,me:true});
-  for(const m of this.roomMembers){
+  const map=new Map();
+  map.set(this.peerId,{id:this.peerId,name:this.names[0]||"Oyuncu 1",ready:this.myReady,me:true});
+  for(const m of (this.roomMembers||[])){
    if(m.id===this.peerId)continue;
    map.set(m.id,{id:m.id,name:m.name||"Oyuncu",ready:!!m.ready,me:false});
   }
-  for(const[id,v]of this.onlinePeers.entries()){
-   if(id===this.peerId||v.room!==this.roomCode)continue;
-   if(!map.has(id))map.set(id,{id,name:v.name||"Oyuncu",ready:!!v.ready,me:false});
+  const now=Date.now();
+  for(const[id,p]of this.onlinePeers.entries()){
+   if(id===this.peerId)continue;
+   if(p.room===this.roomCode && now-(p.ts||0)<25000){
+    map.set(id,{id,name:p.name||"Oyuncu",ready:!!p.ready,me:false});
+   }
   }
   return [...map.values()].sort((a,b)=>a.id.localeCompare(b.id));
  }
@@ -1525,93 +1526,137 @@ class Game extends GameState{
     else{p.coll=newColl(6);}
    });
    this.myPlayerIdx=this.getMyPlayerIdx();
-   this.coinTossState={myFlip:null,otherFlip:null,resolving:false,justFlipped:null};
-   this.startCoinToss();
+   this.turnOrder=Array.from({length:this.players.length},(_,i)=>i);
+   this.coinTossState={
+    flips:{},          // { [playerIdx]: { val: 0|1, ts: number, name: string } }
+    countdown:3,
+    readyToToss:false,
+    justFlippedIdx:null,
+    resolving:false,
+    order:[]
+   };
+   this.startCoinTossCountdown();
   }else{
    this.shop(0);
   }
  }
-
- getMyPlayerIdx(){
-  if (Array.isArray(this.roomSeatIds) && this.roomSeatIds.length) {
-   const idx = this.roomSeatIds.indexOf(this.peerId);
-   if (idx >= 0) return idx;
-  }
-  const list=this.getRoomPlayers();
-  const idx=list.findIndex(p=>p.id===this.peerId);
-  return idx>=0?idx:0;
- }
-
- isMyOnlineTurn(){
-  if(!this.roomCode)return true;
-  return this.turn===this.myPlayerIdx;
- }
-
- /* ---------- Animasyonlu Başlangıç Taso Atışı (Sadece atan kişinin tasosu döner) ---------- */
+ /* ---------- 3-2-1 Geri Sayımlı & Sıralamalı Başlangıç Taso Atışı (2-4 Kişi) ---------- */
  renderCoinFaces(idPrefix, artIdx, rarIdx, ownerIdx){
   const fc=$("#"+idPrefix+"_f"), bc=$("#"+idPrefix+"_b");
   if(fc)drawPog(fc.getContext("2d"),46,46,44,{art:artIdx,rar:rarIdx,owner:ownerIdx,face:"art",sy:1,t:1});
   if(bc)drawPog(bc.getContext("2d"),46,46,44,{art:artIdx,rar:rarIdx,owner:ownerIdx,face:"back",sy:1,t:1});
  }
 
+ startCoinTossCountdown(){
+  if(this.tossCdTimer){clearInterval(this.tossCdTimer);this.tossCdTimer=null;}
+  const s=this.coinTossState;
+  s.countdown=3;
+  s.readyToToss=false;
+  this.startCoinToss();
+  this.tossCdTimer=setInterval(()=>{
+   if(this.phase!=="toss"){clearInterval(this.tossCdTimer);this.tossCdTimer=null;return;}
+   s.countdown--;
+   if(s.countdown>0){
+    this.audio.tick();
+    const btn=$("#btnToss");
+    if(btn)btn.textContent=`⏳ Hazırlan… ${s.countdown}`;
+   }else{
+    clearInterval(this.tossCdTimer);this.tossCdTimer=null;
+    s.readyToToss=true;
+    this.audio.win();
+    const msg=$("#toss-msg");
+    if(msg)msg.textContent="🚀 BAŞLA! Hızlıca bas ve Ön Yüz döndür!";
+    const btn=$("#btnToss");
+    if(btn&&!s.flips[this.myPlayerIdx]){
+     btn.disabled=false;
+     btn.textContent="🎯 TASOYU AT!";
+    }
+   }
+  },850);
+ }
+
+ getTossOrder(){
+  const s=this.coinTossState;
+  const entries=Object.entries(s.flips).map(([idx,f])=>({idx:+idx,val:f.val,ts:f.ts}));
+  const fronts=entries.filter(e=>e.val===1).sort((a,b)=>a.ts-b.ts);
+  const backs=entries.filter(e=>e.val===0).sort((a,b)=>a.ts-b.ts);
+  return [...fronts,...backs].map(e=>e.idx);
+ }
+
  startCoinToss(){
   this.phase="toss";
   const o=$("#ov");o.style.display="flex";
   const s=this.coinTossState;
-  const fTxt=v=>v===null?"Bekleniyor…":(v===1?"✅ AÇIK (Pokemon)":"❌ KAPALI (Arka)");
-  const myEndRot=s.myFlip===0?"1260deg":"1080deg";
-  const otEndRot=s.otherFlip===0?"1260deg":"1080deg";
-  const meSpin=s.justFlipped==="me";
-  const otSpin=s.justFlipped==="other";
-  const meStaticRot=s.myFlip===0?"rotateY(180deg)":"rotateY(0deg)";
-  const otStaticRot=s.otherFlip===0?"rotateY(180deg)":"rotateY(0deg)";
-  o.innerHTML=`<div class="box">
+  const myFlip=s.flips[this.myPlayerIdx];
+  const ordered=this.getTossOrder();
+  const rankMap={};
+  ordered.forEach((idx,r)=>{rankMap[idx]=r+1});
+
+  const slotsHTML=this.players.map((p,i)=>{
+   const f=s.flips[i];
+   const spin=s.justFlippedIdx===i;
+   const endRot=f&&f.val===0?"1260deg":"1080deg";
+   const staticRot=f&&f.val===0?"rotateY(180deg)":"rotateY(0deg)";
+   const fTxt=!f?"Bekliyor…":(f.val===1?"✅ ÖN YÜZ":"❌ ARKA");
+   const rk=rankMap[i]?`<span style="color:#ffd23f;font-size:11px;font-weight:900">${rankMap[i]}. Sıra</span>`:"";
+   return `<div class="toss-slot" style="min-width:92px">
+    <small><b>${sanitize(p.name)}${i===this.myPlayerIdx?" (Sen)":""}</b></small>
+    ${rk}
+    <div class="toss-coin-wrap" style="width:76px;height:76px">
+     <div class="toss-coin ${spin?"spinning":""}" style="--end-rot:${endRot};${!spin?`transform:${staticRot}`:""}">
+      <div class="toss-face toss-front"><canvas id="tc_${i}_f" width="92" height="92" style="width:100%;height:100%"></canvas></div>
+      <div class="toss-face toss-back"><canvas id="tc_${i}_b" width="92" height="92" style="width:100%;height:100%"></canvas></div>
+     </div>
+    </div>
+    <b style="font-size:11px">${fTxt}</b>
+   </div>`;
+  }).join("");
+
+  const btnTxt=myFlip?"✅ Attın (Diğerleri bekleniyor…)":(s.readyToToss?"🎯 TASOYU AT!":`⏳ Hazırlan… ${s.countdown}`);
+  const msgTxt=myFlip
+   ?`Atışın kaydedildi! (${Object.keys(s.flips).length}/${this.players.length} oyuncu attı)`
+   :(s.readyToToss?"🚀 BAŞLA! Hızlıca bas ve Ön Yüz döndür!":"3 - 2 - 1 deyince herkes aynı anda bassın!");
+
+  o.innerHTML=`<div class="box wide">
    <div class="room-badge">ODA #${this.roomCode} · ${GROUNDS[this.cfg.ground].ic} ${GROUNDS[this.cfg.ground].n}</div>
-   <h2>🪙 Başlangıç Atışı</h2>
-   <p>Her oyuncu kendi tasosunu atar. <b>Açık (Pokemon)</b> gelen başlar! İkisi aynı gelirse tekrar atılır.</p>
-   <div class="toss-arena">
-    <div class="toss-slot">
-     <small><b>Sen</b></small>
-     <div class="toss-coin-wrap">
-      <div class="toss-coin ${meSpin?"spinning":""}" style="--end-rot:${myEndRot};${!meSpin?`transform:${meStaticRot}`:""}">
-       <div class="toss-face toss-front"><canvas id="tc_me_f" width="92" height="92"></canvas></div>
-       <div class="toss-face toss-back"><canvas id="tc_me_b" width="92" height="92"></canvas></div>
-      </div>
-     </div>
-     <b style="font-size:12px">${fTxt(s.myFlip)}</b>
-    </div>
-    <div class="toss-slot">
-     <small><b>Rakip</b></small>
-     <div class="toss-coin-wrap">
-      <div class="toss-coin ${otSpin?"spinning":""}" style="--end-rot:${otEndRot};${!otSpin?`transform:${otStaticRot}`:""}">
-       <div class="toss-face toss-front"><canvas id="tc_ot_f" width="92" height="92"></canvas></div>
-       <div class="toss-face toss-back"><canvas id="tc_ot_b" width="92" height="92"></canvas></div>
-      </div>
-     </div>
-     <b style="font-size:12px">${fTxt(s.otherFlip)}</b>
-    </div>
-   </div>
-   <div id="toss-msg" class="lobby-status" style="margin-bottom:10px">${s.myFlip===null?"Hazır olduğunda tasoyu fırlat!":"Rakibin atışı bekleniyor…"}</div>
-   <button class="go" id="btnToss" ${s.myFlip!==null?"disabled":""}>🎯 Tasoyu At!</button>
+   <h2>🪙 Başlangıç Sıralama Atışı</h2>
+   <p><b>3-2-1</b> deyince herkes bassın! <b>Ön Yüz</b> döndürenler hız sırasına göre önce başlar.</p>
+   <div class="toss-arena" style="flex-wrap:wrap">${slotsHTML}</div>
+   <div id="toss-msg" class="lobby-status" style="margin-bottom:10px">${msgTxt}</div>
+   <button class="go" id="btnToss" ${(!s.readyToToss||myFlip)?"disabled":""}>${btnTxt}</button>
   </div>`;
-  this.renderCoinFaces("tc_me",0,2,this.myPlayerIdx);
-  this.renderCoinFaces("tc_ot",24,2,1-this.myPlayerIdx);
-  s.justFlipped=null;
-  $("#btnToss").onclick=()=>{
-   this.audio.init();this.audio.land();
-   const res=Math.random()<0.5?1:0;
-   this.coinTossState.myFlip=res;
-   this.coinTossState.justFlipped="me";
-   MqttRelay.publishRoom(this.roomCode,{type:"coin_toss",from:this.peerId,room:this.roomCode,val:res});
-   this.startCoinToss();
-   this.checkCoinToss();
-  };
+
+  this.players.forEach((p,i)=>{
+   const art=(i===0?0:i===1?24:i===2?3:6);
+   this.renderCoinFaces(`tc_${i}`,art,2,i);
+  });
+  s.justFlippedIdx=null;
+
+  const btn=$("#btnToss");
+  if(btn){
+   btn.onclick=()=>{
+    if(!s.readyToToss||s.flips[this.myPlayerIdx])return;
+    this.audio.init();this.audio.land();
+    const res=Math.random()<0.5?1:0;
+    const ts=Date.now();
+    s.flips[this.myPlayerIdx]={val:res,ts};
+    s.justFlippedIdx=this.myPlayerIdx;
+    MqttRelay.publishRoom(this.roomCode,{
+     type:"coin_toss",from:this.peerId,room:this.roomCode,
+     idx:this.myPlayerIdx,val:res,ts
+    });
+    this.startCoinToss();
+    this.checkCoinToss();
+   };
+  }
  }
 
  onRemoteCoinToss(m){
   if(this.phase!=="toss")return;
-  this.coinTossState.otherFlip=m.val;
-  this.coinTossState.justFlipped="other";
+  const idx=typeof m.idx==="number"?m.idx:this.players.findIndex((_,i)=>i!==this.myPlayerIdx);
+  if(idx<0||idx>=this.players.length)return;
+  this.coinTossState.flips[idx]={val:m.val,ts:m.ts||Date.now()};
+  this.coinTossState.justFlippedIdx=idx;
   this.audio.land();
   this.startCoinToss();
   this.checkCoinToss();
@@ -1619,29 +1664,23 @@ class Game extends GameState{
 
  checkCoinToss(){
   const s=this.coinTossState;
-  if(s.myFlip===null||s.otherFlip===null||s.resolving)return;
+  if(s.resolving)return;
+  if(Object.keys(s.flips).length<this.players.length)return;
   s.resolving=true;
+  const order=this.getTossOrder();
+  this.turnOrder=order;
+  const starterIdx=order[0];
+  this.turn=starterIdx;
   const msg=$("#toss-msg");
-  setTimeout(()=>{
-   if(s.myFlip===s.otherFlip){
-    if(msg)msg.textContent="🔄 İkisi de "+(s.myFlip===1?"AÇIK":"KAPALI")+" geldi! Tekrar atılıyor…";
-    setTimeout(()=>{
-     this.coinTossState={myFlip:null,otherFlip:null,resolving:false,justFlipped:null};
-     this.startCoinToss();
-    },1300);
-   }else{
-    const starterIdx=s.myFlip===1?this.myPlayerIdx:(1-this.myPlayerIdx);
-    this.turn=starterIdx;
-    if(msg)msg.textContent=(starterIdx===this.myPlayerIdx?"🎉 SEN BAŞLIYORSUN!":"⏳ Rakip başlıyor!")+" Oyun açılıyor…";
-    MqttRelay.publishRoom(this.roomCode,{
-     type:"toss_winner",from:this.peerId,room:this.roomCode,
-     starterIdx,seatIds:this.roomSeatIds||[]
-    });
-    if(this.myPlayerIdx===starterIdx){
-     setTimeout(()=>this.dealOnlineHost(starterIdx),1000);
-    }
-   }
-  },1200);
+  const orderNames=order.map((idx,r)=>`${r+1}.${sanitize(this.players[idx].name)}`).join(" → ");
+  if(msg)msg.textContent=`🏆 Sıra: ${orderNames} · Oyun başlıyor…`;
+  MqttRelay.publishRoom(this.roomCode,{
+   type:"toss_winner",from:this.peerId,room:this.roomCode,
+   starterIdx,turnOrder:order,seatIds:this.roomSeatIds||[]
+  });
+  if(this.myPlayerIdx===starterIdx){
+   setTimeout(()=>this.dealOnlineHost(starterIdx),1200);
+  }
  }
 
  onRemoteTossWinner(m){
@@ -1650,39 +1689,56 @@ class Game extends GameState{
    this.roomSeatIds=m.seatIds.slice();
    this.myPlayerIdx=this.getMyPlayerIdx();
   }
+  if(Array.isArray(m.turnOrder)&&m.turnOrder.length===this.players.length){
+   this.turnOrder=m.turnOrder.slice();
+  }
   this.turn=m.starterIdx;
   const msg=$("#toss-msg");
-  if(msg)msg.textContent=(m.starterIdx===this.myPlayerIdx?"🎉 SEN BAŞLIYORSUN!":"⏳ Rakip başlıyor!")+" Oyun açılıyor…";
+  const orderNames=(this.turnOrder||[]).map((idx,r)=>`${r+1}.${sanitize(this.players[idx]?.name||"")}`).join(" → ");
+  if(msg)msg.textContent=`🏆 Sıra: ${orderNames} · Oyun açılıyor…`;
  }
 
- /* ---------- Online Tam Senkron Dağıtım ve Sıra Sonucu ---------- */
+ /* ---------- Online Tam Senkron Dağıtım ve Sıra Sonucu (2-4 Kişi Güvenli) ---------- */
+ nextTurnIdx(){
+  const n=this.players.length;
+  if(Array.isArray(this.turnOrder)&&this.turnOrder.length===n){
+   const pos=this.turnOrder.indexOf(this.turn);
+   if(pos>=0)return this.turnOrder[(pos+1)%n];
+  }
+  return (this.turn+1)%n;
+ }
+
  dealOnlineHost(starterIdx){
   const stake=this.cfg.stake||2;
   const list=[];
   this.players.forEach((p,i)=>{
+   if(!Array.isArray(p.coll)||!p.coll.length)p.coll=newColl(6);
    p.picks=Array.from({length:stake},(_,k)=>k%p.coll.length);
-   p.picks.forEach(k=>list.push({owner:i,...p.coll[k]}));
+   p.picks.forEach(k=>list.push({owner:i,staked:true,...p.coll[k]}));
   });
   this.pogs=this.phys.spawn(list,this.r.CX,this.r.CY,this.r.R);
   const pogsData=this.pogs.map(p=>({
    id:Math.random().toString(36).slice(2,8),
-   owner:p.owner,art:p.art,rar:p.rar,layer:p.layer,
+   owner:p.owner,staked:true,art:p.art,rar:p.rar,layer:p.layer,
    nx:p.x/this.r.W,ny:p.y/this.r.H,up:p.up
   }));
   this.pogs.forEach((p,i)=>p.uid=pogsData[i].id);
   this.turn=starterIdx;
   MqttRelay.publishRoom(this.roomCode,{
    type:"deal_sync",from:this.peerId,room:this.roomCode,
-   starterIdx,pogs:pogsData
+   starterIdx,turnOrder:this.turnOrder,pogs:pogsData
   });
   $("#ov").style.display="none";
   this.startTurn();
  }
 
  onDealSync(m){
+  if(Array.isArray(m.turnOrder)&&m.turnOrder.length===this.players.length){
+   this.turnOrder=m.turnOrder.slice();
+  }
   this.turn=m.starterIdx;
   this.pogs=m.pogs.map(d=>({
-   uid:d.id,owner:d.owner,art:d.art,rar:d.rar,layer:d.layer,
+   uid:d.id,owner:d.owner,staked:d.staked!==false,art:d.art,rar:d.rar,layer:d.layer,
    x:d.nx*this.r.W,y:d.ny*this.r.H,z:0,vx:0,vy:0,vz:0,ang:0,w:0,
    up:!!d.up,up0:!!d.up,air:false,m:CHARS[d.art].m,r:this.r.R,col:null
   }));
@@ -1703,7 +1759,7 @@ class Game extends GameState{
   if(!this.roomCode||!this.isMyOnlineTurn())return;
   const wonUids=this.pogs.filter(p=>p.up).map(p=>p.uid);
   const state=this.pogs.map(p=>({uid:p.uid,nx:p.x/this.r.W,ny:p.y/this.r.H,up:!!p.up}));
-  const nextTurn=(this.turn+1)%this.players.length;
+  const nextTurn=this.nextTurnIdx();
   this.syncedNextTurn=nextTurn;
   MqttRelay.publishRoom(this.roomCode,{
    type:"turn_result",from:this.peerId,room:this.roomCode,
@@ -1720,7 +1776,7 @@ class Game extends GameState{
     p.x=s.nx*this.r.W;p.y=s.ny*this.r.H;p.z=0;p.vx=0;p.vy=0;p.vz=0;p.air=false;p.up=!!s.up;
    }
   }
-  this.syncedNextTurn=typeof m.nextTurn==="number"?m.nextTurn:((this.turn+1)%this.players.length);
+  this.syncedNextTurn=typeof m.nextTurn==="number"?m.nextTurn:this.nextTurnIdx();
   this.waitingRemoteResult=false;
   this.applyCollect(m.wonUids||[]);
  }
@@ -1768,7 +1824,7 @@ class Game extends GameState{
   upd();$("#ok").onclick=()=>{p.picks=[...sel];this.pick(i+1)};
  }
  deal(){
-  const list=this.players.flatMap((p,i)=>p.picks.map(k=>({owner:i,...p.coll[k]})));
+  const list=this.players.flatMap((p,i)=>p.picks.map(k=>({owner:i,staked:true,...p.coll[k]})));
   this.pogs=this.phys.spawn(list,this.r.CX,this.r.CY,this.r.R);$("#ov").style.display="none";this.turn=0;this.startTurn();
  }
  startTurn(){
@@ -1868,14 +1924,18 @@ class Game extends GameState{
   }else if(this.phase==="collect"){
    const pl=this.cur;
    const myIdx=this.roomCode?this.myPlayerIdx:0;
-   const isRealMatch=this.matchMode!=="bot";
-   for(const p of this.pogs)if(p.col){
-    p.col.k+=dt/.7;const k=Math.max(0,Math.min(1,p.col.k)),e=k*k*(3-2*k);
-    p.x=p.col.sx+(p.col.tx-p.col.sx)*e;p.y=p.col.sy+(p.col.ty-p.col.sy)*e-Math.sin(k*Math.PI)*60;
+   const isRealMatch=this.matchMode==="online_room"||this.matchMode==="local";
+   for(const p of this.pogs){
+    if(!p.col)continue;
+    p.col.k+=dt*2.1;
+    const t=Math.max(0,Math.min(1,p.col.k)),e=t*t;
+    p.x=p.col.sx+(p.col.tx-p.col.sx)*e;
+    p.y=p.col.sy+(p.col.ty-p.col.sy)*e;
+    p.z=Math.sin(t*Math.PI)*90;
     if(p.col.k>=1){
      pl.score+=RAR[p.rar].v;pl.count++;
      if(p.owner!==this.turn){
-      if(isRealMatch){
+      if(isRealMatch && p.staked){
        if(this.turn===myIdx)Inv.add(p.art+1);
        if(p.owner===myIdx)Inv.lose(p.art+1);
       }
@@ -1894,7 +1954,7 @@ class Game extends GameState{
      this.turn=this.syncedNextTurn;
      this.syncedNextTurn=null;
     }else{
-     this.turn=(this.turn+1)%this.players.length;
+     this.turn=this.nextTurnIdx();
     }
     this.startTurn();
    }
@@ -1908,3 +1968,5 @@ new Game();
 </script>
 </body>
 </html>
+
+```
