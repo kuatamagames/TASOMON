@@ -863,6 +863,26 @@ class SheetSpriteLoader {
   constructor() {
     this.images = {};
     this.loaded = {};
+    // Her levha için özel ızgara ve daire hizalama ayarları
+    this.SHEET_LAYOUT = {
+      1: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
+      2: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
+      3: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
+      4: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
+      5: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
+      6: { top: 0.095, bottom: 0.015, left: 0.02, right: 0.02, pad: 0.085, cx: 0.5, cy: 0.495, zoom: 1.12 },
+      // seri7 (Legends & Champions): Her satırın üstünde ayrı kategori başlık şeridi olduğu için özel satır merkezleri
+      7: {
+        left: 0.02,
+        right: 0.02,
+        pad: 0.05,
+        cx: 0.5,
+        cy: 0.5,
+        zoom: 1.14,
+        rowStarts: [0.125, 0.355, 0.585, 0.815],
+        rowHeight: 0.165
+      }
+    };
   }
   preloadAll() {
     Object.entries(SHEET_FILES).forEach(([sheetNum, fileName]) => {
@@ -882,16 +902,31 @@ class SheetSpriteLoader {
     const img = this.images[mon.sheet];
     if (!img || !this.loaded[mon.sheet] || !img.naturalWidth) return false;
 
+    const cfg = this.SHEET_LAYOUT[mon.sheet] || this.SHEET_LAYOUT[1];
     const w = img.naturalWidth;
     const h = img.naturalHeight;
-    const topMargin = h * 0.085;
-    const gridH = h - topMargin;
-    const cellW = w / 4;
-    const cellH = gridH / 4;
 
-    const sx = mon.col * cellW;
-    const sy = topMargin + mon.row * cellH;
-    const pad = Math.min(cellW, cellH) * 0.04;
+    const usableW = w * (1 - cfg.left - cfg.right);
+    const cellW = usableW / 4;
+    let sx, sy, cellH;
+
+    if (cfg.rowStarts && cfg.rowHeight) {
+      cellH = h * cfg.rowHeight;
+      sy = h * cfg.rowStarts[mon.row];
+      sx = w * cfg.left + mon.col * cellW;
+    } else {
+      const topPx = h * cfg.top;
+      const botPx = h * cfg.bottom;
+      const gridH = h - topPx - botPx;
+      cellH = gridH / 4;
+      sx = w * cfg.left + mon.col * cellW;
+      sy = topPx + mon.row * cellH;
+    }
+
+    const baseSize = Math.min(cellW, cellH) * (1 - cfg.pad * 2);
+    const cropSize = baseSize / (cfg.zoom || 1);
+    const cx = sx + cellW * (cfg.cx || 0.5);
+    const cy = sy + cellH * (cfg.cy || 0.5);
 
     ctx.save();
     ctx.beginPath();
@@ -901,15 +936,24 @@ class SheetSpriteLoader {
 
     ctx.drawImage(
       img,
-      sx + pad,
-      sy + pad,
-      Math.max(1, cellW - pad * 2),
-      Math.max(1, cellH - pad * 2),
+      cx - cropSize / 2,
+      cy - cropSize / 2,
+      cropSize,
+      cropSize,
       x - r,
       y - r,
       r * 2,
       r * 2
     );
+
+    // İnce cam/plastik üst yansıma (specular gloss)
+    const gloss = ctx.createLinearGradient(x - r, y - r, x + r * 0.4, y + r * 0.4);
+    gloss.addColorStop(0, "rgba(255,255,255,0.28)");
+    gloss.addColorStop(0.35, "rgba(255,255,255,0.06)");
+    gloss.addColorStop(0.55, "rgba(255,255,255,0)");
+    ctx.fillStyle = gloss;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+
     ctx.restore();
     return true;
   }
@@ -1159,10 +1203,10 @@ class AudioEngine {
 
 class GroundPhysics { constructor(o) { Object.assign(this, o); } }
 const GROUNDS = [
-  new GroundPhysics({ id: 0, n: "Sokak", ic: "🏙️", fr: 2.6, bn: .5, hm: 1, m: [1.25, .85, 1], d: "sert ve sekmeli: Dikey +%25, Yatay −%15" }),
-  new GroundPhysics({ id: 1, n: "Toprak", ic: "🟤", fr: 4.2, bn: .2, hm: .9, m: [.8, 1.2, 1.2], d: "yumuşak: İki Parmak ve Yatay +%20, Dikey −%20" }),
-  new GroundPhysics({ id: 2, n: "Halı", ic: "🧶", fr: 6.5, bn: .15, hm: .45, m: [.7, 1.25, 1], d: "kaymaz: Yatay +%25, Dikey −%30" }),
-  new GroundPhysics({ id: 3, n: "Park", ic: "🌳", fr: 1.4, bn: .6, hm: 1.35, m: [1, 1.1, 1.25], d: "kaygan parke: İki Parmak +%25, Yatay +%10" })
+  new GroundPhysics({ id: 0, n: "Asfalt Sokak", ic: "🛣️", fr: 2.6, bn: .5, hm: 1, m: [1.25, .85, 1], d: "sert ve sekmeli: Dikey +%25, Yatay −%15" }),
+  new GroundPhysics({ id: 1, n: "Ahşap Masa", ic: "🪵", fr: 3.4, bn: .35, hm: 1.15, m: [.9, 1.2, 1.15], d: "pürüzsüz damarlı: Yatay +%20, İki Parmak +%15" }),
+  new GroundPhysics({ id: 2, n: "Okul Bahçesi", ic: "🧱", fr: 4.5, bn: .28, hm: .85, m: [.8, 1.15, 1.2], d: "tebeşirli beton: İki Parmak +%20, Yatay +%15" }),
+  new GroundPhysics({ id: 3, n: "Arena Matı", ic: "🏟️", fr: 1.6, bn: .6, hm: 1.35, m: [1.05, 1.1, 1.25], d: "turnuva yüzeyi: İki Parmak +%25, Yatay +%10" })
 ];
 const MATRIX = [[1, .45, .3], [.7, 1, .65], [.4, .45, 1]];
 const STY = [{ n: "Dikey", ic: "⬇️" }, { n: "Yatay", ic: "➡️" }, { n: "İki Parmak", ic: "✌️" }];
@@ -1289,9 +1333,28 @@ class Renderer {
     this.cv = cv;
     this.c = cv.getContext("2d");
     this.parts = [];
+    this.shockwaves = [];
     this.shake = 0;
     this.banner = null;
+    this.noisePattern = null;
     this.resize();
+  }
+  getNoisePattern(ctx) {
+    if (this.noisePattern) return this.noisePattern;
+    const nc = document.createElement("canvas");
+    nc.width = 96; nc.height = 96;
+    const ng = nc.getContext("2d");
+    const img = ng.createImageData(96, 96);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = (Math.random() * 255) | 0;
+      img.data[i] = v;
+      img.data[i + 1] = v;
+      img.data[i + 2] = v;
+      img.data[i + 3] = 16;
+    }
+    ng.putImageData(img, 0, 0);
+    this.noisePattern = ctx.createPattern(nc, "repeat");
+    return this.noisePattern;
   }
   resize() {
     const d = Math.min(2, devicePixelRatio || 1);
@@ -1307,16 +1370,13 @@ class Renderer {
     f.width = this.cv.width; f.height = this.cv.height;
     const g = f.getContext("2d"); g.scale(d, d);
     this.paint(g);
-    g.strokeStyle = "rgba(255,255,255,.18)";
-    g.lineWidth = 3;
-    g.setLineDash([10, 10]);
-    g.beginPath(); g.arc(this.CX, this.CY, this.R * 2.6, 0, TAU); g.stroke();
-    g.setLineDash([]);
-    g.lineWidth = 10; g.strokeStyle = "#6b4423"; g.strokeRect(0, 0, this.W, this.H);
     this.felt = f;
     return ow ? { fx: this.W / ow, fy: this.H / oh } : null;
   }
   burst(x, y, n, pw, dust) {
+    if (!dust) {
+      this.shockwaves.push({ x, y, r: this.R * 0.4, maxR: this.R * (2.2 + pw * 1.4), l: 0.42, m: 0.42 });
+    }
     for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU;
       const s = (80 + Math.random() * 320) * pw;
@@ -1333,6 +1393,12 @@ class Renderer {
   }
   upd(dt) {
     this.shake *= Math.exp(-9 * dt);
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const s = this.shockwaves[i];
+      s.l -= dt;
+      s.r = s.maxR * (1 - Math.max(0, s.l / s.m));
+      if (s.l <= 0) this.shockwaves.splice(i, 1);
+    }
     for (let i = this.parts.length - 1; i >= 0; i--) {
       const p = this.parts[i];
       p.x += p.vx * dt; p.y += p.vy * dt;
@@ -1353,16 +1419,166 @@ class Renderer {
       sy = Math.max(.07, Math.abs(Math.cos(p.ang)));
       face = (p.up0 !== (Math.cos(p.ang) < 0)) ? "art" : "back";
     }
-    c.fillStyle = `rgba(0,0,0,${.3 - .15 * Math.min(1, p.z / 400)})`;
-    c.beginPath(); c.ellipse(p.x + p.z * .12, p.y + 5, r * sc * (1 - .3 * Math.min(1, p.z / 400)), r * sc * .6, 0, 0, TAU); c.fill();
+    // Çok katmanlı yumuşak gölge
+    const shOff = p.z * 0.14;
+    const shScale = 1 - 0.28 * Math.min(1, p.z / 400);
+    c.fillStyle = `rgba(0,0,0,${0.22 - 0.1 * Math.min(1, p.z / 400)})`;
+    c.beginPath(); c.ellipse(p.x + shOff + 2, p.y + 7, r * sc * shScale * 1.08, r * sc * 0.68, 0, 0, TAU); c.fill();
+    c.fillStyle = `rgba(0,0,0,${0.32 - 0.15 * Math.min(1, p.z / 400)})`;
+    c.beginPath(); c.ellipse(p.x + shOff * 0.6, p.y + 4, r * sc * shScale, r * sc * 0.58, 0, 0, TAU); c.fill();
     drawPog(c, p.x, p.y - p.z * .55, r * sc, { art: p.art, rar: p.rar, owner: p.owner, face, sy, t });
   }
   paint(g) {
-    const W = this.W, H = this.H, id = this.ground || 0;
-    const T = [["#7c7f86", "#55585e"], ["#9a6b3f", "#6b4526"], ["#a8323a", "#6e1b22"], ["#c58b4e", "#8a5a2c"]][id];
-    const gr = g.createRadialGradient(this.CX, this.CY, 10, this.CX, this.CY, Math.max(W, H) * .7);
-    gr.addColorStop(0, T[0]); gr.addColorStop(1, T[1]);
-    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    const W = this.W, H = this.H, CX = this.CX, CY = this.CY, R = this.R;
+    const id = this.ground || 0;
+    const maxR = Math.max(W, H) * 0.78;
+
+    if (id === 0) {
+      // 1) Asfalt Sokak: koyu gri doku, çatlaklar, sarı/beyaz oyun çizgisi, sıcak ışık
+      const gr = g.createRadialGradient(CX, CY * 0.85, 20, CX, CY, maxR);
+      gr.addColorStop(0, "#4b5159");
+      gr.addColorStop(0.55, "#32373e");
+      gr.addColorStop(1, "#181b1f");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, W, H);
+
+      g.fillStyle = this.getNoisePattern(g);
+      g.fillRect(0, 0, W, H);
+
+      // Hafif çatlaklar
+      g.strokeStyle = "rgba(10,12,15,0.45)";
+      g.lineWidth = 1.5;
+      for (let i = 0; i < 6; i++) {
+        let px = (i * 197) % W, py = (i * 131) % H;
+        g.beginPath(); g.moveTo(px, py);
+        for (let s = 0; s < 5; s++) {
+          px += ((i + s) % 2 ? 1 : -1) * (18 + (s * 7));
+          py += 16 + (s * 5);
+          g.lineTo(px, py);
+        }
+        g.stroke();
+      }
+      // Kaldırım / yol çizgisi
+      g.strokeStyle = "rgba(255,210,63,0.42)";
+      g.lineWidth = 4;
+      g.setLineDash([22, 16]);
+      g.beginPath(); g.moveTo(0, H * 0.14); g.lineTo(W, H * 0.14); g.stroke();
+      g.beginPath(); g.moveTo(0, H * 0.86); g.lineTo(W, H * 0.86); g.stroke();
+      g.setLineDash([]);
+
+      g.strokeStyle = "rgba(255,255,255,0.32)";
+      g.lineWidth = 3;
+      g.setLineDash([12, 10]);
+      g.beginPath(); g.arc(CX, CY, R * 2.65, 0, TAU); g.stroke();
+      g.setLineDash([]);
+    } else if (id === 1) {
+      // 2) Ahşap Masa: yatay ahşap damarlar, birleşim çizgileri, sıcak spot ışığı
+      const gr = g.createRadialGradient(CX, CY, 20, CX, CY, maxR);
+      gr.addColorStop(0, "#9e6b3f");
+      gr.addColorStop(0.6, "#6f4624");
+      gr.addColorStop(1, "#3d2410");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, W, H);
+
+      const plankH = Math.max(46, H / 8);
+      for (let y = 0; y < H; y += plankH) {
+        g.fillStyle = (Math.floor(y / plankH) % 2) ? "rgba(0,0,0,0.06)" : "rgba(255,220,180,0.04)";
+        g.fillRect(0, y, W, plankH);
+        g.strokeStyle = "rgba(35,18,6,0.45)";
+        g.lineWidth = 2;
+        g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+        // Damar çizgileri
+        g.strokeStyle = "rgba(50,26,8,0.18)";
+        g.lineWidth = 1;
+        for (let k = 0; k < 4; k++) {
+          const gy = y + 8 + k * (plankH / 4.2);
+          g.beginPath();
+          g.moveTo(0, gy);
+          g.bezierCurveTo(W * 0.3, gy + Math.sin(y + k) * 4, W * 0.7, gy - Math.cos(y + k) * 4, W, gy);
+          g.stroke();
+        }
+      }
+      g.fillStyle = this.getNoisePattern(g);
+      g.fillRect(0, 0, W, H);
+
+      g.strokeStyle = "rgba(255,235,190,0.28)";
+      g.lineWidth = 3;
+      g.beginPath(); g.arc(CX, CY, R * 2.6, 0, TAU); g.stroke();
+    } else if (id === 2) {
+      // 3) Okul Bahçesi Betonu: sıcak taş/beton dokusu, tebeşir daire, yaprak detayları
+      const gr = g.createRadialGradient(CX, CY, 20, CX, CY, maxR);
+      gr.addColorStop(0, "#c8bfa8");
+      gr.addColorStop(0.55, "#9e947e");
+      gr.addColorStop(1, "#5c5648");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, W, H);
+
+      g.fillStyle = this.getNoisePattern(g);
+      g.fillRect(0, 0, W, H);
+
+      // Beton derzleri
+      g.strokeStyle = "rgba(60,55,45,0.22)";
+      g.lineWidth = 2;
+      for (let x = W * 0.25; x < W; x += W * 0.25) {
+        g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
+      }
+      for (let y = H * 0.33; y < H; y += H * 0.33) {
+        g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+      }
+      // Tebeşir oyun çemberi
+      g.strokeStyle = "rgba(255,255,255,0.62)";
+      g.lineWidth = 4;
+      g.setLineDash([14, 10]);
+      g.beginPath(); g.arc(CX, CY, R * 2.65, 0, TAU); g.stroke();
+      g.setLineDash([]);
+      // Ufak yaprak/toz benekleri
+      g.fillStyle = "rgba(92,130,52,0.35)";
+      for (let i = 0; i < 8; i++) {
+        g.beginPath();
+        g.ellipse((i * 149 + 30) % W, (i * 97 + 40) % H, 7, 3.5, i * 0.8, 0, TAU);
+        g.fill();
+      }
+    } else {
+      // 4) Arena Turnuva Matı: koyu lacivert/turkuaz hexagon/grid, neon çember
+      const gr = g.createRadialGradient(CX, CY, 15, CX, CY, maxR);
+      gr.addColorStop(0, "#0f3d4c");
+      gr.addColorStop(0.55, "#0a2433");
+      gr.addColorStop(1, "#040d14");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, W, H);
+
+      // Grid / Arena çizgileri
+      g.strokeStyle = "rgba(56,189,248,0.14)";
+      g.lineWidth = 1;
+      const step = 38;
+      for (let x = 0; x < W; x += step) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+      for (let y = 0; y < H; y += step) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+
+      // Neon iç çember
+      g.save();
+      g.strokeStyle = "rgba(56,189,248,0.85)";
+      g.shadowColor = "#38bdf8";
+      g.shadowBlur = 16;
+      g.lineWidth = 3.5;
+      g.beginPath(); g.arc(CX, CY, R * 2.65, 0, TAU); g.stroke();
+      g.restore();
+
+      g.strokeStyle = "rgba(255,210,63,0.45)";
+      g.lineWidth = 2;
+      g.setLineDash([8, 8]);
+      g.beginPath(); g.arc(CX, CY, R * 2.95, 0, TAU); g.stroke();
+      g.setLineDash([]);
+    }
+
+    // Ortak derinlik vinyeti ve çerçeve
+    const vig = g.createRadialGradient(CX, CY, Math.min(W, H) * 0.28, CX, CY, maxR);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(0,0,0,0.42)");
+    g.fillStyle = vig;
+    g.fillRect(0, 0, W, H);
+    g.lineWidth = 8;
+    g.strokeStyle = id === 3 ? "rgba(56,189,248,0.35)" : "rgba(40,26,14,0.72)";
+    g.strokeRect(0, 0, W, H);
   }
   swing(s, c) {
     const R = this.R, k = Math.min(1, s.t / s.dur), e = k * k;
@@ -1386,6 +1602,14 @@ class Renderer {
     c.save();
     if (this.shake > .2) c.translate((Math.random() - .5) * this.shake, (Math.random() - .5) * this.shake);
     c.drawImage(this.felt, 0, 0, this.W, this.H);
+    for (const sw of this.shockwaves) {
+      const alpha = Math.max(0, sw.l / sw.m);
+      c.save();
+      c.strokeStyle = `rgba(255,235,170,${alpha * 0.65})`;
+      c.lineWidth = 3.5 * alpha + 1;
+      c.beginPath(); c.arc(sw.x, sw.y, sw.r, 0, TAU); c.stroke();
+      c.restore();
+    }
     [...G.pogs].sort((a, b) => ((a.z > 1) - (b.z > 1)) || a.layer - b.layer).forEach(p => this.pog(p, t));
     for (const p of this.parts) {
       c.fillStyle = `rgba(${p.col},${Math.max(0, p.l / p.m)})`;
