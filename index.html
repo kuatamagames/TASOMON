@@ -795,6 +795,12 @@ class Game extends GameState{
      if (this.inLobby && m.room === this.roomCode) this.renderLobby();
     } else if (m.type === "start_room" && this.inLobby && m.room === this.roomCode) {
      this.startRoomMatch(m.players);
+    } else if (m.type === "coin_toss" && m.room === this.roomCode) {
+     this.onRemoteCoinToss(m);
+    } else if (m.type === "remote_fire" && m.room === this.roomCode) {
+     this.onRemoteFire(m);
+    } else if (m.type === "remote_pick" && m.room === this.roomCode) {
+     this.onRemotePick(m);
     }
    }
   ).then(ok => {
@@ -1132,7 +1138,106 @@ class Game extends GameState{
    const rName=ai?"Bot "+i:(nm[i]||"Oyuncu "+(i+1));
    return{name:rName,ai,color:PCOL[i],coll:[],picks:[],score:0,count:0};
   });
-  this.turn=0;this.r.ground=c.ground;this.r.resize();this.phys.ground=GROUNDS[c.ground];this.hud();this.shop(0);
+  this.turn=0;this.r.ground=c.ground;this.r.resize();this.phys.ground=GROUNDS[c.ground];this.hud();
+  if(this.roomCode){
+   this.players.forEach((p,i)=>{
+    if(i===0){p.coll=Inv.list();if(p.coll.length<6)p.coll.push(...newColl(6-p.coll.length));}
+    else{p.coll=newColl(6);}
+   });
+   this.myPlayerIdx=this.getMyPlayerIdx();
+   this.coinTossState={myFlip:null,otherFlip:null,resolving:false};
+   this.startCoinToss();
+  }else{
+   this.shop(0);
+  }
+ }
+
+ getMyPlayerIdx(){
+  const list=this.getRoomPlayers();
+  const idx=list.findIndex(p=>p.id===this.peerId);
+  return idx>=0?idx:0;
+ }
+
+ isMyOnlineTurn(){
+  if(!this.roomCode)return true;
+  return this.turn===this.myPlayerIdx;
+ }
+
+ startCoinToss(){
+  this.phase="toss";
+  const o=$("#ov");o.style.display="flex";
+  const myFlip=this.coinTossState.myFlip;
+  const otherFlip=this.coinTossState.otherFlip;
+  const fTxt=v=>v===null?"⏳ Atış bekleniyor…":(v===1?"✅ AÇIK (Pokemon)":"❌ KAPALI (Arka)");
+  o.innerHTML=`<div class="box">
+   <div class="room-badge">ODA #${this.roomCode}</div>
+   <h2>🪙 Başlangıç Atışı</h2>
+   <p>İki taraf da taso atar. <b>Açık (Pokemon)</b> gelen başlar! İkisi aynı gelirse tekrar atılır.</p>
+   <div class="rk" style="border-left:5px solid #ffd23f"><span>Sen</span><b>${fTxt(myFlip)}</b></div>
+   <div class="rk" style="border-left:5px solid #3da5ff"><span>Rakip</span><b>${fTxt(otherFlip)}</b></div>
+   <div id="toss-msg" class="lobby-status" style="margin-bottom:10px">${myFlip===null?"Hazır olduğunda tasoyu fırlat!":"Rakibin atışı bekleniyor…"}</div>
+   <button class="go" id="btnToss" ${myFlip!==null?"disabled":""}>🎯 Tasoyu At!</button>
+  </div>`;
+  $("#btnToss").onclick=()=>{
+   this.audio.init();this.audio.land();
+   const res=Math.random()<0.5?1:0; // 1 = Açık (Pokemon), 0 = Kapalı
+   this.coinTossState.myFlip=res;
+   MqttRelay.publishRoom(this.roomCode,{type:"coin_toss",from:this.peerId,room:this.roomCode,val:res});
+   this.startCoinToss();
+   this.checkCoinToss();
+  };
+ }
+
+ onRemoteCoinToss(m){
+  if(this.phase!=="toss")return;
+  this.coinTossState.otherFlip=m.val;
+  this.startCoinToss();
+  this.checkCoinToss();
+ }
+
+ checkCoinToss(){
+  const s=this.coinTossState;
+  if(s.myFlip===null||s.otherFlip===null||s.resolving)return;
+  s.resolving=true;
+  const msg=$("#toss-msg");
+  if(s.myFlip===s.otherFlip){
+   if(msg)msg.textContent="🔄 İkisi de "+(s.myFlip===1?"AÇIK":"KAPALI")+" geldi! Tekrar atılıyor…";
+   setTimeout(()=>{
+    this.coinTossState={myFlip:null,otherFlip:null,resolving:false};
+    this.startCoinToss();
+   },1400);
+  }else{
+   const starterIdx=s.myFlip===1?this.myPlayerIdx:(1-this.myPlayerIdx);
+   this.turn=starterIdx;
+   if(msg)msg.textContent=(starterIdx===this.myPlayerIdx?"🎉 SEN BAŞLIYORSUN!":"⏳ Rakip başlıyor!")+" Oyun açılıyor…";
+   setTimeout(()=>{
+    this.dealOnline();
+   },1200);
+  }
+ }
+
+ dealOnline(){
+  const stake=this.cfg.stake||2;
+  const list=[];
+  this.players.forEach((p,i)=>{
+   p.picks=Array.from({length:stake},(_,k)=>k%p.coll.length);
+   p.picks.forEach(k=>list.push({owner:i,...p.coll[k]}));
+  });
+  this.pogs=this.phys.spawn(list,this.r.CX,this.r.CY,this.r.R);
+  $("#ov").style.display="none";
+  this.startTurn();
+ }
+
+ onRemoteFire(m){
+  if(this.phase!=="aim"||this.isMyOnlineTurn())return;
+  this.style=m.style;
+  this.swing={x:m.x*this.r.W,y:m.y*this.r.H,pw:m.pw,style:m.style,t:0,dur:.17};
+  this.phase="swing";
+  this.audio.init();
+ }
+
+ onRemotePick(m){
+  // Gelecekte özel taso seçimi senkronizasyonu için hazır
  }
 
  shop(i){
@@ -1185,17 +1290,28 @@ class Game extends GameState{
   this.clearTimers();this.phase="aim";this.aim=null;this.tl=7;this.hud();const cur=this.cur;
   if(cur.ai){const v=this.effs();this.style=Math.random()<.85?v.indexOf(Math.max(...v)):Math.random()*3|0}
   this.fit();
+  if(this.roomCode&&!this.isMyOnlineTurn()){
+   $("#sty").classList.add("off");
+   this.info(`⏳ Sıra ${cur.name} adlı rakipte… Atışı bekleniyor.`);
+   return;
+  }
   this.info(cur.ai?cur.name+" düşünüyor… ("+STY[this.style].n+")":cur.name+": yan menüden stili seç, kuleye bas-basılı tut, bırakınca vur!");
   if(cur.ai)this.aiTimer=setTimeout(()=>{
    if(this.phase!=="aim"||this.cur!==cur||this.aim)return;const R=this.r.R;
    this.aim={x:this.r.CX+(Math.random()-.5)*R*1.1,y:this.r.CY+(Math.random()-.5)*R*1.1,t0:performance.now(),ai:true,target:60+Math.random()*40,power:0};
   },900);
  }
- down(x,y){this.audio.init();if(this.phase==="aim"&&!this.cur.ai&&!this.aim)this.aim={x,y,t0:performance.now(),ai:false,power:0}}
+ down(x,y){this.audio.init();if(this.phase==="aim"&&!this.cur.ai&&this.isMyOnlineTurn()&&!this.aim)this.aim={x,y,t0:performance.now(),ai:false,power:0}}
  move(x,y){if(this.aim&&!this.aim.ai){this.aim.x=x;this.aim.y=y}}
  up(){if(this.aim&&!this.aim.ai)this.fire(this.aim.power)}
  fire(pw){
   const a=this.aim;this.aim=null;pw=Math.max(6,pw);this.audio.init();$("#sty").classList.add("off");
+  if(this.roomCode&&this.isMyOnlineTurn()){
+   MqttRelay.publishRoom(this.roomCode,{
+    type:"remote_fire",from:this.peerId,room:this.roomCode,
+    x:a.x/this.r.W,y:a.y/this.r.H,pw,style:this.style
+   });
+  }
   this.swing={x:a.x,y:a.y,pw,style:this.style,t:0,dur:.17};this.phase="swing";
  }
  land2(){
@@ -1224,10 +1340,10 @@ class Game extends GameState{
  }
  update(dt){
   const now=performance.now();this.r.upd(dt);
-  const tm=$("#tm");tm.style.visibility=(this.phase==="setup"||this.phase==="over")?"hidden":"visible";
-  if(this.phase==="aim"&&!this.cur.ai){const o=this.tl;this.tl-=dt;tm.textContent=Math.max(0,this.tl).toFixed(1);tm.className=this.tl<2?"hot":"";
+  const tm=$("#tm");tm.style.visibility=(this.phase==="setup"||this.phase==="over"||this.phase==="toss")?"hidden":"visible";
+  if(this.phase==="aim"&&!this.cur.ai&&this.isMyOnlineTurn()){const o=this.tl;this.tl-=dt;tm.textContent=Math.max(0,this.tl).toFixed(1);tm.className=this.tl<2?"hot":"";
    if(this.tl<2&&Math.floor(this.tl*2)!==Math.floor(o*2))this.audio.tick();if(this.tl<=0)this.expire()}
-  else if(this.phase==="aim"){tm.textContent="🤖";tm.className=""}
+  else if(this.phase==="aim"){tm.textContent=this.cur.ai?"🤖":"⏳";tm.className=""}
   if(this.aim){const a=this.aim,el=(now-a.t0)/1000;
    if(a.ai){a.power=Math.min(a.target,el/.9*a.target);if(el>1)this.fire(a.target)}
    else{const ph=(el*.95)%2;a.power=(ph<1?ph:2-ph)*100}}
