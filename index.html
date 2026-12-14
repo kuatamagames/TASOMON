@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -33,6 +34,7 @@ button:active:not(:disabled){transform:scale(.97)}
 .go:disabled{opacity:.45;cursor:not-allowed}
 .go.alt{background:linear-gradient(#3b82f6,#1d4ed8);color:#fff}
 .go.spec{background:linear-gradient(90deg,#ec4899,#8b5cf6,#3b82f6);color:#fff;box-shadow:0 4px 14px rgba(139,92,246,.4)}
+.go.wa{background:linear-gradient(#25d366,#128c7e);color:#fff;box-shadow:0 4px 14px rgba(37,211,102,.35)}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .cell{position:relative;border:3px solid transparent;border-radius:14px;padding:4px;font-size:11px;cursor:pointer;transition:transform .15s,border-color .15s,opacity .2s}
 .cell.sel{border-color:var(--acc);background:rgba(255,210,63,.18)}
@@ -62,6 +64,8 @@ button:active:not(:disabled){transform:scale(.97)}
 .box details{margin-top:14px;font-size:13px;text-align:left}.box summary{cursor:pointer}
 .room-badge{display:inline-block;background:#1d4ed8;color:#fff;padding:4px 12px;border-radius:99px;font-size:13px;font-weight:bold;margin:4px 0;letter-spacing:2px}
 .lobby-status{font-size:12px;padding:6px 10px;border-radius:8px;background:rgba(255,210,63,.12);border:1px solid rgba(255,210,63,.35);margin-top:10px}
+.wa-row{display:flex;gap:8px;margin-top:8px}
+.wa-row button{margin-top:0;flex:1}
 </style>
 </head>
 <body>
@@ -70,8 +74,109 @@ button:active:not(:disabled){transform:scale(.97)}
 <div id="stage"><canvas id="cv"></canvas><div id="tm"></div></div>
 <div id="info"></div>
 <div id="ov"></div>
-<script>
+
+<script type="module">
 "use strict";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+/* ---------- Bulut Senkronizasyon (Farklı Cihazlardan Aynı Odaya Bağlanma) ---------- */
+const appId = typeof __app_id !== "undefined" ? __app_id : "tasomon-default";
+let db = null, auth = null, fbUser = null;
+const CloudSync = {
+ ready: false,
+ unsubRoom: null,
+ unsubOnline: null,
+ async init() {
+  if (typeof __firebase_config === "undefined") return false;
+  try {
+   const cfg = JSON.parse(__firebase_config);
+   const app = initializeApp(cfg);
+   auth = getAuth(app);
+   db = getFirestore(app);
+   if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+    await signInWithCustomToken(auth, __initial_auth_token);
+   } else {
+    await signInAnonymously(auth);
+   }
+   fbUser = auth.currentUser;
+   this.ready = !!fbUser;
+   return this.ready;
+  } catch (e) {
+   console.warn("Bulut bağlantısı başlatılamadı, yerel mod aktif:", e);
+   return false;
+  }
+ },
+ async pingOnline(peerId, name, roomCode) {
+  if (!this.ready || !fbUser) return;
+  try {
+   const ref = doc(db, "artifacts", appId, "public", "data", "online_players", peerId);
+   await setDoc(ref, { name, room: roomCode || "", ts: Date.now(), uid: fbUser.uid }, { merge: true });
+  } catch (e) {}
+ },
+ watchOnline(onUpdate) {
+  if (!this.ready || !fbUser) return;
+  if (this.unsubOnline) this.unsubOnline();
+  const colRef = collection(db, "artifacts", appId, "public", "data", "online_players");
+  this.unsubOnline = onSnapshot(colRef, snap => {
+   const list = [];
+   snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+   onUpdate(list);
+  }, err => console.warn("Online liste hatası:", err));
+ },
+ async joinRoom(roomCode, peerId, name, ready) {
+  if (!this.ready || !fbUser) return;
+  try {
+   const ref = doc(db, "artifacts", appId, "public", "data", `room_${roomCode}`, peerId);
+   await setDoc(ref, { id: peerId, name, ready: !!ready, ts: Date.now(), uid: fbUser.uid }, { merge: true });
+  } catch (e) {}
+ },
+ async leaveRoom(roomCode, peerId) {
+  if (!this.ready || !fbUser || !roomCode) return;
+  try {
+   const ref = doc(db, "artifacts", appId, "public", "data", `room_${roomCode}`, peerId);
+   await deleteDoc(ref);
+  } catch (e) {}
+  if (this.unsubRoom) { this.unsubRoom(); this.unsubRoom = null; }
+ },
+ watchRoom(roomCode, onUpdate) {
+  if (!this.ready || !fbUser) return;
+  if (this.unsubRoom) this.unsubRoom();
+  const colRef = collection(db, "artifacts", appId, "public", "data", `room_${roomCode}`);
+  this.unsubRoom = onSnapshot(colRef, snap => {
+   const members = [];
+   snap.forEach(d => {
+    const data = d.data();
+    if (d.id === "__meta__") return;
+    if (Date.now() - (data.ts || 0) < 25000) {
+     members.push({ id: d.id, ...data });
+    }
+   });
+   onUpdate(members);
+  }, err => console.warn("Oda dinleme hatası:", err));
+ },
+ async startRoom(roomCode, names) {
+  if (!this.ready || !fbUser) return;
+  try {
+   const ref = doc(db, "artifacts", appId, "public", "data", `room_${roomCode}`, "__meta__");
+   await setDoc(ref, { started: true, players: names, ts: Date.now() }, { merge: true });
+  } catch (e) {}
+ },
+ watchRoomMeta(roomCode, onStart) {
+  if (!this.ready || !fbUser) return;
+  const ref = doc(db, "artifacts", appId, "public", "data", `room_${roomCode}`, "__meta__");
+  return onSnapshot(ref, snap => {
+   if (snap.exists()) {
+    const data = snap.data();
+    if (data && data.started && Array.isArray(data.players) && Date.now() - (data.ts || 0) < 15000) {
+     onStart(data.players);
+    }
+   }
+  }, err => console.warn("Oda meta hatası:", err));
+ }
+};
+
 const $=s=>document.querySelector(s),TAU=Math.PI*2;
 const IMG_DIR="RESİM/";
 const TOTAL_CHARS=155;
@@ -202,18 +307,17 @@ const pickType=t=>{const L=CHARS.filter(c=>c.t===t),W=L.map(c=>4-c.r);let x=Math
 const Inv={
  d:{}, lost:{},
  load(){
-  try{this.d=JSON.parse(localStorage.getItem("tasomon_inv")||"{}")||{}}catch(e){this.d={}}
-  try{this.lost=JSON.parse(localStorage.getItem("tasomon_lost")||"{}")||{}}catch(e){this.lost={}}
-  if(!localStorage.getItem("tasomon_init_155")){
+  try{this.d=JSON.parse(sessionStorage.getItem("tasomon_inv")||"{}")||{}}catch(e){this.d={}}
+  try{this.lost=JSON.parse(sessionStorage.getItem("tasomon_lost")||"{}")||{}}catch(e){this.lost={}}
+  if(!Object.keys(this.d).length && !Object.keys(this.lost).length){
    CHARS.forEach(c=>{if(!(this.d[c.id]>0))this.d[c.id]=1});
-   localStorage.setItem("tasomon_init_155","1");
    this.save();
   }
  },
  save(){
   try{
-   localStorage.setItem("tasomon_inv",JSON.stringify(this.d));
-   localStorage.setItem("tasomon_lost",JSON.stringify(this.lost));
+   sessionStorage.setItem("tasomon_inv",JSON.stringify(this.d));
+   sessionStorage.setItem("tasomon_lost",JSON.stringify(this.lost));
   }catch(e){}
  },
  add(id){
@@ -511,9 +615,43 @@ class InputController{
  }
 }
 
+/* ---------- Yardımcı: WhatsApp ve Pano Paylaşımı ---------- */
+function getRoomShareUrl(code) {
+ try {
+  const u = new URL(window.location.href);
+  u.searchParams.set("oda", code);
+  return u.toString();
+ } catch (e) {
+  return window.location.href;
+ }
+}
+function shareWhatsApp(code, playerName) {
+ const link = getRoomShareUrl(code);
+ const msg = `🎮 *TASOMON* oyununa davetlisin!\n👤 ${playerName || "Arkadaşın"} seni bekliyor.\n🔑 Oda Kodu: *${code}*\n👉 Hemen katıl: ${link}`;
+ const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+ window.open(waUrl, "_blank", "noopener,noreferrer");
+}
+function copyTextSafe(text, btn) {
+ const ta = document.createElement("textarea");
+ ta.value = text;
+ ta.style.position = "fixed";
+ ta.style.left = "-9999px";
+ document.body.appendChild(ta);
+ ta.select();
+ try {
+  document.execCommand("copy");
+  if (btn) {
+   const old = btn.textContent;
+   btn.textContent = "✅ Kopyalandı!";
+   setTimeout(() => { btn.textContent = old; }, 1600);
+  }
+ } catch (e) {}
+ document.body.removeChild(ta);
+}
+
 /* ---------- Oyun Durumu ve Akış ---------- */
 class GameState{
- constructor(){this.pogs=[];this.players=[];this.phase="setup";this.aim=null;this.turn=0;this.cfg={n:2,ai:1,stake:2,ground:0};this.names=[];this.roomCode=null;this.inLobby=false;this.myReady=false;this.aiTimer=null;this.bc=null;this.onlinePeers=new Map()}
+ constructor(){this.pogs=[];this.players=[];this.phase="setup";this.aim=null;this.turn=0;this.cfg={n:2,ai:1,stake:2,ground:0};this.names=[];this.roomCode=null;this.inLobby=false;this.myReady=false;this.aiTimer=null;this.bc=null;this.onlinePeers=new Map();this.roomMembers=[];this.unsubMeta=null}
  get cur(){return this.players[this.turn]}
 }
 
@@ -523,15 +661,24 @@ class Game extends GameState{
   this.phys.onLand=p=>{const n=performance.now();if(n-this.lastLand>45){this.audio.land();this.lastLand=n}this.r.burst(p.x,p.y,5,.4,true)};
   this.input=new InputController($("#cv"),{down:(x,y)=>this.down(x,y),move:(x,y)=>this.move(x,y),up:()=>this.up()});
   addEventListener("resize",()=>{const f=this.r.resize();if(f)this.pogs.forEach(p=>{p.x*=f.fx;p.y*=f.fy;p.r=this.r.R})});
-  this.peerId=Math.random().toString(36).slice(2,7);
+  this.peerId=Math.random().toString(36).slice(2,8);
   this.initOnlineSync();
   SpriteSheetLoader.autoload();
   SheetDB.all().then(a=>a.forEach(x=>SpriteSheetLoader.load(x.url,x.start,x.grid||4)));
-  this.menu();requestAnimationFrame(t=>this.loop(t));
+
+  // URL'den ?oda=XXXX parametresi geldiyse direkt o odaya bağlan
+  const urlCode = new URLSearchParams(window.location.search).get("oda");
+  if (urlCode && /^\d{4}$/.test(urlCode)) {
+   this.enterLobby(urlCode);
+  } else {
+   this.menu();
+  }
+  requestAnimationFrame(t=>this.loop(t));
  }
 
  /* ---------- Online Oda & Bekleme Lobisi Senkronizasyonu ---------- */
- initOnlineSync(){
+ async initOnlineSync(){
+  // 1) Aynı cihaz/sekme için BroadcastChannel
   try{
    this.bc=new BroadcastChannel("tasomon_online_v1");
    this.bc.onmessage=e=>{
@@ -545,26 +692,81 @@ class Game extends GameState{
      this.startRoomMatch(m.players);
     }
    };
-   setInterval(()=>{
-    this.bc&&this.bc.postMessage({type:"ping",from:this.peerId,name:this.names[0]||"Oyuncu 1",room:this.roomCode,ready:this.myReady});
-    const now=Date.now();
-    for(const[k,v]of this.onlinePeers)if(now-v.ts>6000)this.onlinePeers.delete(k);
-    this.renderOnlineBar();
-    if(this.inLobby)this.renderLobby();
-   },1500);
   }catch(e){}
+
+  // 2) Farklı cihazlar için Bulut Senkronizasyonu
+  const ok = await CloudSync.init();
+  if (ok) {
+   CloudSync.watchOnline(list => {
+    const now = Date.now();
+    list.forEach(p => {
+     if (p.id === this.peerId) return;
+     if (now - (p.ts || 0) < 25000) {
+      this.onlinePeers.set(p.id, { name: p.name, room: p.room, ready: !!p.ready, ts: p.ts });
+     }
+    });
+    this.renderOnlineBar();
+   });
+   CloudSync.pingOnline(this.peerId, this.names[0] || "Oyuncu 1", this.roomCode);
+   if (this.inLobby && this.roomCode) {
+    this.attachCloudRoom(this.roomCode);
+   }
+  }
+
+  // Periyodik canlılık sinyali
+  setInterval(()=>{
+   this.broadcastState();
+   const now=Date.now();
+   for(const[k,v]of this.onlinePeers)if(now-v.ts>25000)this.onlinePeers.delete(k);
+   this.renderOnlineBar();
+   if(this.inLobby)this.renderLobby();
+  },2500);
   this.renderOnlineBar();
  }
+
+ attachCloudRoom(code){
+  if(!CloudSync.ready)return;
+  CloudSync.joinRoom(code, this.peerId, this.names[0]||"Oyuncu 1", this.myReady);
+  CloudSync.watchRoom(code, members => {
+   this.roomMembers = members;
+   if(this.inLobby)this.renderLobby();
+  });
+  if(this.unsubMeta){this.unsubMeta();this.unsubMeta=null;}
+  this.unsubMeta = CloudSync.watchRoomMeta(code, names => {
+   if(this.inLobby && this.roomCode===code){
+    this.startRoomMatch(names);
+   }
+  });
+ }
+
  broadcastState(){
-  this.bc&&this.bc.postMessage({type:"ping",from:this.peerId,name:this.names[0]||"Oyuncu 1",room:this.roomCode,ready:this.myReady});
+  const name = this.names[0] || "Oyuncu 1";
+  this.bc && this.bc.postMessage({type:"ping",from:this.peerId,name,room:this.roomCode,ready:this.myReady});
+  if(CloudSync.ready){
+   CloudSync.pingOnline(this.peerId, name, this.roomCode);
+   if(this.inLobby && this.roomCode){
+    CloudSync.joinRoom(this.roomCode, this.peerId, name, this.myReady);
+   }
+  }
  }
+
  getRoomPlayers(){
-  const me={id:this.peerId,name:this.names[0]||"Oyuncu 1",ready:this.myReady,me:true};
-  const peers=[...this.onlinePeers.entries()]
-   .filter(([,v])=>v.room===this.roomCode)
-   .map(([id,v])=>({id,name:v.name||"Oyuncu",ready:!!v.ready,me:false}));
-  return[me,...peers].sort((a,b)=>a.id.localeCompare(b.id));
+  const map = new Map();
+  // Kendimiz
+  map.set(this.peerId, {id:this.peerId,name:this.names[0]||"Oyuncu 1",ready:this.myReady,me:true});
+  // Bulut odasındaki üyeler
+  for(const m of this.roomMembers){
+   if(m.id===this.peerId)continue;
+   map.set(m.id,{id:m.id,name:m.name||"Oyuncu",ready:!!m.ready,me:false});
+  }
+  // Yerel sekmelerdeki üyeler
+  for(const[id,v]of this.onlinePeers.entries()){
+   if(id===this.peerId||v.room!==this.roomCode)continue;
+   if(!map.has(id))map.set(id,{id,name:v.name||"Oyuncu",ready:!!v.ready,me:false});
+  }
+  return [...map.values()].sort((a,b)=>a.id.localeCompare(b.id));
  }
+
  renderOnlineBar(){
   const el=$("#ob-list");if(!el)return;
   const me=this.names[0]||"Oyuncu 1";
@@ -588,7 +790,7 @@ class Game extends GameState{
 
  menu(){
   this.clearTimers();this.inLobby=false;this.myReady=false;this.phase="setup";const o=$("#ov");o.style.display="flex";Inv.load();
-  try{this.names=JSON.parse(localStorage.getItem("tasomon_names")||"[]")}catch(e){this.names=[]}
+  try{this.names=JSON.parse(sessionStorage.getItem("tasomon_names")||"[]")}catch(e){this.names=[]}
   if(!Array.isArray(this.names))this.names=[];this.names=this.names.map(sanitize);
   o.innerHTML=`<div class="box">
    ${logoSVG()}<div class="slogan">Tasolarını kap gel!</div>
@@ -609,7 +811,7 @@ class Game extends GameState{
     <div id="ss" style="margin-top:6px;font-size:12px"></div>
    </details>
   </div>`;
-  const sv=()=>{this.names[0]=sanitize($("#nmi").value.trim());try{localStorage.setItem("tasomon_names",JSON.stringify(this.names))}catch(e){}this.renderOnlineBar();this.broadcastState()};
+  const sv=()=>{this.names[0]=sanitize($("#nmi").value.trim());try{sessionStorage.setItem("tasomon_names",JSON.stringify(this.names))}catch(e){}this.renderOnlineBar();this.broadcastState()};
   $("#nmi").onchange=sv;
   $("#b1").onclick=()=>{this.audio.init();sv();this.roomCode=null;this.setup()};
   $("#b2").onclick=()=>{sv();this.album(false)};
@@ -670,12 +872,17 @@ class Game extends GameState{
     <button class="o" id="rndCode" style="flex:0 0 auto;padding:10px 12px" title="Yeni kod üret">🎲</button>
    </div>
    <button class="go spec" id="mkRoom">➕ Bu Kodla Oda Kur</button>
+   <button class="go wa" id="waQuick" style="margin-top:8px">📲 Kodu ve Linki WhatsApp'tan Gönder</button>
    <p style="margin-top:16px">veya arkadaşının koduna katıl:</p>
    <input id="rmCode" class="nmi" maxlength="4" placeholder="Arkadaşının 4 haneli kodu" inputmode="numeric">
    <button class="go alt" id="jnRoom">🚪 Odaya Katıl</button>
    <button class="go" id="bkRoom" style="margin-top:14px">← Menü</button>
   </div>`;
   $("#rndCode").onclick=()=>{$("#customCode").value=genCode()};
+  $("#waQuick").onclick=()=>{
+   const v=$("#customCode").value.replace(/\D/g,"").slice(0,4)||autoCode;
+   shareWhatsApp(v, this.names[0]||"Oyuncu 1");
+  };
   $("#mkRoom").onclick=()=>{
    const v=$("#customCode").value.replace(/\D/g,"").slice(0,4);
    if(v.length!==4){$("#customCode").focus();return}
@@ -690,8 +897,9 @@ class Game extends GameState{
  }
 
  enterLobby(code){
-  this.roomCode=code;this.inLobby=true;this.myReady=false;
+  this.roomCode=code;this.inLobby=true;this.myReady=false;this.roomMembers=[];
   this.cfg.ai=0;
+  this.attachCloudRoom(code);
   this.broadcastState();
   this.renderLobby();
  }
@@ -701,13 +909,17 @@ class Game extends GameState{
   const list=this.getRoomPlayers();
   const allReady=list.length>=2&&list.every(p=>p.ready);
   const statusMsg=list.length<2
-   ?"⏳ En az 2 oyuncu gerekli. Arkadaşının aynı kodla odaya girmesi bekleniyor…"
-   :(allReady?"🚀 Herkes hazır! Oyun başlıyor…":"✅ Oyuncular odada! Herkes Başla tuşuna bastığında oyun başlayacak.");
+   ?"⏳ En az 2 oyuncu gerekli. WhatsApp'tan kodu/linki gönder, arkadaşının girmesi bekleniyor…"
+   :(allReady?"🚀 Herkes hazır! Oyun başlıyor…":"✅ Oyuncular aynı odada! Herkes Hazırım / Başla tuşuna basınca oyun başlayacak.");
   const o=$("#ov");o.style.display="flex";
   o.innerHTML=`<div class="box">
    <div class="room-badge">ODA #${this.roomCode}</div>
    <h2>Bekleme Odası</h2>
-   <p>Bu kodu arkadaşlarına ver; odaya girip <b>Başla</b> tuşuna bastıklarında oyun başlar.</p>
+   <p>Aynı kodu giren herkes burada buluşur. Herkes <b>Başla (Hazırım)</b> deyince oyun başlar.</p>
+   <div class="wa-row">
+    <button class="go wa" id="btnWa">📲 WhatsApp Davet</button>
+    <button class="go alt" id="btnCopy">📋 Kodu Kopyala</button>
+   </div>
    <div style="margin:10px 0">
     ${list.map(p=>`<div class="rk" style="border-left:5px solid ${p.me?"#ffd23f":"#3da5ff"}">
      <span><b>${sanitize(p.name)}</b>${p.me?" (Sen)":""}</span>
@@ -718,6 +930,8 @@ class Game extends GameState{
    <button class="go ${this.myReady?"alt":""}" id="btnReady">${this.myReady?"↩ Hazır İptal":"▶ Başla (Hazırım)"}</button>
    <button class="go" id="btnLeave" style="margin-top:8px;background:#3a5a4a;color:#fff">← Odadan Çık</button>
   </div>`;
+  $("#btnWa").onclick=()=>shareWhatsApp(this.roomCode, this.names[0]||"Oyuncu 1");
+  $("#btnCopy").onclick=()=>copyTextSafe(`TASOMON Oda Kodu: ${this.roomCode}\n${getRoomShareUrl(this.roomCode)}`, $("#btnCopy"));
   $("#btnReady").onclick=()=>{
    this.audio.init();
    this.myReady=!this.myReady;
@@ -726,7 +940,10 @@ class Game extends GameState{
    this.checkLobbyStart();
   };
   $("#btnLeave").onclick=()=>{
-   this.inLobby=false;this.myReady=false;this.roomCode=null;
+   const oldCode=this.roomCode;
+   this.inLobby=false;this.myReady=false;this.roomCode=null;this.roomMembers=[];
+   if(this.unsubMeta){this.unsubMeta();this.unsubMeta=null;}
+   CloudSync.leaveRoom(oldCode, this.peerId);
    this.broadcastState();this.onlineMenu();
   };
   if(allReady)this.checkLobbyStart();
@@ -737,12 +954,15 @@ class Game extends GameState{
   if(list.length>=2&&list.every(p=>p.ready)){
    const names=list.map(p=>sanitize(p.name));
    this.bc&&this.bc.postMessage({type:"start_room",from:this.peerId,room:this.roomCode,players:names});
+   CloudSync.startRoom(this.roomCode, names);
    this.startRoomMatch(names);
   }
  }
 
  startRoomMatch(names){
+  if(!this.inLobby)return;
   this.inLobby=false;this.myReady=false;
+  if(this.unsubMeta){this.unsubMeta();this.unsubMeta=null;}
   this.cfg.n=Math.max(2,Math.min(4,names.length));
   this.cfg.ai=0;
   this.names=names.slice();
@@ -780,7 +1000,7 @@ class Game extends GameState{
   const nm=()=>{const c=this.cfg,k=c.ai?1:c.n;$("#nm").innerHTML=Array.from({length:k},(_,i)=>`<input maxlength="12" placeholder="Oyuncu ${i+1}" value="${this.names[i]||""}" data-i="${i}">`).join("");$("#gd").textContent=GROUNDS[c.ground].n+": "+GROUNDS[c.ground].d};
   nm();
   o.querySelectorAll(".g").forEach(g=>g.onclick=e=>{const b=e.target.closest("button");if(!b)return;g.querySelectorAll("button").forEach(x=>x.classList.remove("sel"));b.classList.add("sel");this.readNames();this.cfg[g.dataset.k]=+b.dataset.v;nm()});
-  $("#go").onclick=()=>{this.audio.init();this.readNames();try{localStorage.setItem("tasomon_names",JSON.stringify(this.names))}catch(e){}this.begin()};
+  $("#go").onclick=()=>{this.audio.init();this.readNames();try{sessionStorage.setItem("tasomon_names",JSON.stringify(this.names))}catch(e){}this.begin()};
  }
  readNames(){document.querySelectorAll("#nm input").forEach(i=>{this.names[+i.dataset.i]=sanitize(i.value.trim())})}
 
@@ -925,3 +1145,5 @@ new Game();
 </script>
 </body>
 </html>
+
+```
